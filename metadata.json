@@ -1,0 +1,6 @@
+{
+  "name": "عقاراتي",
+  "description": "منصة متكاملة لإدارة العمارات والوحدات والمستأجرين وتحصيل الإيجارات لملاك العقارات في مصر",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

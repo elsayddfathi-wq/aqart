@@ -1,0 +1,696 @@
+{
+  "entities": {
+    "OwnerSettings": {
+      "title": "OwnerSettings",
+      "description": "Private workspace settings, payment accounts, SMS webhook secret, and reminder schedule for a property owner",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^[A-Z]{2}$" },
+        "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "locale": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "timezone": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "instapayLink": { "type": "string", "maxLength": 300 },
+        "instapayIpa": { "type": "string", "maxLength": 120 },
+        "smsWebhookSecret": { "type": "string", "maxLength": 120 },
+        "wallets": { "type": "object" },
+        "reminderSettings": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "phone", "email", "instapayLink", "instapayIpa",
+        "smsWebhookSecret", "wallets", "reminderSettings", "createdAt", "updatedAt"
+      ]
+    },
+    "FcmToken": {
+      "title": "FcmToken",
+      "description": "Web Push FCM registration token scoped to an owner",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "token": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "deviceLabel": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "token", "deviceLabel", "createdAt", "updatedAt"]
+    },
+    "Building": {
+      "title": "Building",
+      "description": "Residential or commercial property building owned by a single owner",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 250 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "electricityBillAmount": { "type": "number" },
+        "electricityBillMonth": { "type": "string", "maxLength": 20 },
+        "waterBillAmount": { "type": "number" },
+        "waterBillMonth": { "type": "string", "maxLength": 20 },
+        "staff": { "type": "array" },
+        "expenses": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "address", "notes", "imageUrl",
+        "electricityBillAmount", "electricityBillMonth",
+        "waterBillAmount", "waterBillMonth", "staff", "expenses",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Apartment or commercial unit inside a building",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingName": { "type": "string", "maxLength": 120 },
+        "unitNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "floor": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["occupied", "vacant"] },
+        "vacantSince": { "type": "string", "maxLength": 30 },
+        "electricityMeterNumber": { "type": "string", "maxLength": 60 },
+        "electricityMeterType": { "type": "string", "enum": ["prepaid", "postpaid"] },
+        "waterMeterNumber": { "type": "string", "maxLength": 60 },
+        "waterMeterType": { "type": "string", "enum": ["prepaid", "postpaid"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buildingId", "buildingName", "unitNumber", "floor",
+        "status", "vacantSince", "electricityMeterNumber", "electricityMeterType",
+        "waterMeterNumber", "waterMeterType", "createdAt", "updatedAt"
+      ]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Tenant profile, lease terms, advance prepaid horizon, portal token, and private owner rating",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitLabel": { "type": "string", "maxLength": 160 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "nationalId": { "type": "string", "maxLength": 20 },
+        "idPhotoUrl": { "type": "string", "maxLength": 2000 },
+        "contractFileUrl": { "type": "string", "maxLength": 2000 },
+        "contractFileName": { "type": "string", "maxLength": 200 },
+        "contractStart": { "type": "string", "maxLength": 30 },
+        "contractEnd": { "type": "string", "maxLength": 30 },
+        "monthlyRent": { "type": "number" },
+        "rentDueDay": { "type": "number" },
+        "securityDepositAmount": { "type": "number" },
+        "securityDepositReturned": { "type": "boolean" },
+        "annualIncreasePercent": { "type": "number" },
+        "annualIncreaseDate": { "type": "string", "maxLength": 30 },
+        "prepaidUntilMonth": { "type": "string", "maxLength": 7 },
+        "paymentRefCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "portalToken": { "type": "string", "maxLength": 80 },
+        "privateNote": { "type": "string", "maxLength": 1500 },
+        "rating": { "type": "string", "enum": ["committed", "late", "problematic"] },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "archivedAt": { "type": "string", "maxLength": 40 },
+        "archiveReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buildingId", "unitId", "unitLabel", "fullName", "phone",
+        "nationalId", "idPhotoUrl", "contractFileUrl", "contractFileName",
+        "contractStart", "contractEnd", "monthlyRent", "rentDueDay",
+        "securityDepositAmount", "securityDepositReturned",
+        "annualIncreasePercent", "annualIncreaseDate", "prepaidUntilMonth",
+        "paymentRefCode", "privateNote", "rating", "status", "archivedAt",
+        "archiveReason", "createdAt", "updatedAt"
+      ]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Monthly rent invoice per tenant with tokenized payment link and zero late fees",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantName": { "type": "string", "maxLength": 120 },
+        "unitId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitLabel": { "type": "string", "maxLength": 160 },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "dueDate": { "type": "string", "maxLength": 30 },
+        "amount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["unpaid", "partial", "paid", "pending_review"] },
+        "paymentToken": { "type": "string", "maxLength": 80 },
+        "isPrepaid": { "type": "boolean" },
+        "remindersStopped": { "type": "boolean" },
+        "extractedTxId": { "type": "string", "maxLength": 120 },
+        "screenshotUrl": { "type": "string", "maxLength": 100000 },
+        "payments": { "type": "array" },
+        "suspensionReason": { "type": "string", "maxLength": 300 },
+        "suspendedBy": { "type": "string", "maxLength": 120 },
+        "suspendedAt": { "type": "string", "maxLength": 40 },
+        "suspendedRemainingBalance": { "type": "number" },
+        "reminderStage": { "type": "number" },
+        "lastReminderDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "tenantId", "tenantName", "unitId", "unitLabel",
+        "buildingId", "monthKey", "dueDate", "amount", "paidAmount",
+        "status", "paymentToken", "isPrepaid", "remindersStopped",
+        "extractedTxId", "screenshotUrl", "payments", "createdAt", "updatedAt"
+      ]
+    },
+    "PaymentLink": {
+      "title": "PaymentLink",
+      "description": "Tokenized public payment page document accessed via /pay/{token}",
+      "type": "object",
+      "properties": {
+        "paymentToken": { "type": "string", "minLength": 20, "maxLength": 80, "pattern": "^pay_[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantName": { "type": "string", "maxLength": 120 },
+        "unitLabel": { "type": "string", "maxLength": 160 },
+        "monthKey": { "type": "string", "maxLength": 7 },
+        "dueDate": { "type": "string", "maxLength": 30 },
+        "amount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["unpaid", "partial", "paid", "pending_review"] },
+        "paymentRefCode": { "type": "string", "maxLength": 40 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "instapayLink": { "type": "string", "maxLength": 300 },
+        "instapayIpa": { "type": "string", "maxLength": 120 },
+        "wallets": { "type": "object" },
+        "screenshotUrl": { "type": "string", "maxLength": 100000 },
+        "screenshotStatus": { "type": "string", "enum": ["none", "pending_review", "auto_matched", "rejected_duplicate", "rejected_by_owner"] },
+        "screenshotReviewNote": { "type": "string", "maxLength": 500 },
+        "extractedAmount": { "type": "number" },
+        "extractedDate": { "type": "string", "maxLength": 40 },
+        "extractedRef": { "type": "string", "maxLength": 60 },
+        "extractedTxId": { "type": "string", "maxLength": 120 },
+        "extractedMethod": { "type": "string", "maxLength": 40 },
+        "extractedConfidence": { "type": "number" },
+        "submittedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "paymentToken", "ownerId", "invoiceId", "tenantId", "tenantName",
+        "unitLabel", "monthKey", "dueDate", "amount", "paidAmount", "remainingAmount",
+        "status", "paymentRefCode", "ownerName", "instapayLink", "instapayIpa",
+        "wallets", "screenshotUrl", "screenshotStatus", "screenshotReviewNote",
+        "extractedAmount", "extractedDate", "extractedRef", "extractedTxId",
+        "extractedMethod", "extractedConfidence", "submittedAt", "createdAt", "updatedAt"
+      ]
+    },
+    "UsedTransaction": {
+      "title": "UsedTransaction",
+      "description": "Write-once transaction ID ledger blocking duplicate or fake transfer screenshots",
+      "type": "object",
+      "properties": {
+        "txKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "source": { "type": "string", "enum": ["screenshot", "sms", "manual"] },
+        "amount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txKey", "ownerId", "transactionId", "invoiceId", "source", "amount", "createdAt"]
+    },
+    "MessageLog": {
+      "title": "MessageLog",
+      "description": "Per-tenant WhatsApp and SMS communication log scoped by ownerId",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "tenantName": { "type": "string", "maxLength": 120 },
+        "buildingId": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "channel": { "type": "string", "enum": ["whatsapp", "sms"] },
+        "messageType": { "type": "string", "enum": ["welcome", "reminder", "escalation", "payment_link", "receipt", "broadcast"] },
+        "body": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["sent", "delivered", "failed"] },
+        "providerMessageId": { "type": "string", "maxLength": 200 },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "tenantId", "tenantName", "buildingId", "phone",
+        "channel", "messageType", "body", "status", "providerMessageId",
+        "errorMessage", "createdAt"
+      ]
+    },
+    "SmsEvent": {
+      "title": "SmsEvent",
+      "description": "Parsed SMS forwarder payment webhook event scoped by ownerId",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rawText": { "type": "string", "maxLength": 1000 },
+        "sender": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "referenceCode": { "type": "string", "maxLength": 60 },
+        "transactionId": { "type": "string", "maxLength": 120 },
+        "method": { "type": "string", "maxLength": 40 },
+        "matchedInvoiceId": { "type": "string", "maxLength": 128 },
+        "matchStatus": { "type": "string", "enum": ["matched_paid", "pending_review", "unmatched", "duplicate_tx"] },
+        "receivedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "rawText", "sender", "amount", "referenceCode",
+        "transactionId", "method", "matchedInvoiceId", "matchStatus",
+        "receivedAt", "createdAt"
+      ]
+    },
+    "ArchivedTenant": {
+      "title": "ArchivedTenant",
+      "description": "Immutable archive record preserved when a tenant leaves",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalTenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "nationalId": { "type": "string", "maxLength": 20 },
+        "unitLabel": { "type": "string", "maxLength": 160 },
+        "buildingName": { "type": "string", "maxLength": 120 },
+        "contractStart": { "type": "string", "maxLength": 30 },
+        "contractEnd": { "type": "string", "maxLength": 30 },
+        "leftDate": { "type": "string", "maxLength": 30 },
+        "archiveReason": { "type": "string", "maxLength": 300 },
+        "monthlyRent": { "type": "number" },
+        "securityDepositAmount": { "type": "number" },
+        "securityDepositReturned": { "type": "boolean" },
+        "rating": { "type": "string", "enum": ["committed", "late", "problematic"] },
+        "privateNote": { "type": "string", "maxLength": 1500 },
+        "totalExpected": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "invoicesCount": { "type": "number" },
+        "invoicesSummary": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "originalTenantId", "fullName", "phone", "nationalId",
+        "unitLabel", "buildingName", "contractStart", "contractEnd", "leftDate",
+        "archiveReason", "monthlyRent", "securityDepositAmount",
+        "securityDepositReturned", "rating", "privateNote",
+        "totalExpected", "totalPaid", "invoicesCount", "invoicesSummary", "createdAt"
+      ]
+    },
+    "MeterReading": {
+      "title": "MeterReading",
+      "description": "Monthly unit electricity or water meter reading with Gemini AI extraction and leak spike flag",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitLabel": { "type": "string", "maxLength": 160 },
+        "meterType": { "type": "string", "enum": ["electricity", "water"] },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "previousReading": { "type": "number" },
+        "currentReading": { "type": "number" },
+        "consumption": { "type": "number" },
+        "anomalyFlag": { "type": "boolean" },
+        "anomalyPercent": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 100000 },
+        "confirmedByOwner": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buildingId", "unitId", "unitLabel", "meterType", "monthKey",
+        "previousReading", "currentReading", "consumption", "anomalyFlag",
+        "anomalyPercent", "photoUrl", "confirmedByOwner", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "OwnerObligation": {
+      "title": "OwnerObligation",
+      "description": "Property tax, building utility bill, or recurring owner payment obligation on the unified calendar",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "maxLength": 128 },
+        "buildingName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["property_tax", "electricity_bill", "water_bill", "staff", "maintenance", "other"] },
+        "amount": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 30 },
+        "recurrence": { "type": "string", "enum": ["once", "monthly", "quarterly", "annual"] },
+        "status": { "type": "string", "enum": ["unpaid", "paid"] },
+        "paidDate": { "type": "string", "maxLength": 30 },
+        "receiptUrl": { "type": "string", "maxLength": 100000 },
+        "reminderDaysBefore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buildingId", "buildingName", "title", "category", "amount",
+        "dueDate", "recurrence", "status", "paidDate", "receiptUrl",
+        "reminderDaysBefore", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "PeriodicTask": {
+      "title": "PeriodicTask",
+      "description": "Recurring preventive maintenance task for buildings (elevator, fire extinguishers, water tanks)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["elevator", "fire_extinguisher", "water_tank", "generator", "other"] },
+        "intervalMonths": { "type": "number" },
+        "lastDoneDate": { "type": "string", "maxLength": 30 },
+        "nextDueDate": { "type": "string", "maxLength": 30 },
+        "reminderDaysBefore": { "type": "number" },
+        "estimatedCost": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buildingId", "buildingName", "title", "category",
+        "intervalMonths", "lastDoneDate", "nextDueDate", "reminderDaysBefore",
+        "estimatedCost", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "TenantPortal": {
+      "title": "TenantPortal",
+      "description": "Tokenized no-login tenant portal document exposing safe balances, receipts, pay link, and maintenance status",
+      "type": "object",
+      "properties": {
+        "portalToken": { "type": "string", "minLength": 20, "maxLength": 80, "pattern": "^prt_[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unitLabel": { "type": "string", "maxLength": 160 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "paymentRefCode": { "type": "string", "maxLength": 40 },
+        "monthlyRent": { "type": "number" },
+        "currentBalance": { "type": "number" },
+        "latestPayToken": { "type": "string", "maxLength": 80 },
+        "invoicesSummary": { "type": "array" },
+        "maintenanceSummary": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "portalToken", "ownerId", "tenantId", "buildingId", "unitId",
+        "tenantName", "unitLabel", "ownerName", "paymentRefCode",
+        "monthlyRent", "currentBalance", "latestPayToken",
+        "invoicesSummary", "maintenanceSummary", "createdAt", "updatedAt"
+      ]
+    },
+    "MaintenanceRequest": {
+      "title": "MaintenanceRequest",
+      "description": "Unit or building maintenance request submitted via tenant portal or owner with status and cost tracking",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "tenantName": { "type": "string", "maxLength": 120 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "unitLabel": { "type": "string", "maxLength": 160 },
+        "portalToken": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "photoUrl": { "type": "string", "maxLength": 100000 },
+        "status": { "type": "string", "enum": ["new", "in_progress", "done"] },
+        "cost": { "type": "number" },
+        "ownerNote": { "type": "string", "maxLength": 500 },
+        "reportedBy": { "type": "string", "enum": ["tenant", "owner"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buildingId", "tenantId", "tenantName", "unitId",
+        "unitLabel", "portalToken", "title", "description", "photoUrl",
+        "status", "cost", "ownerNote", "reportedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only audit trail recording every owner write, payment, archive, and message dispatch",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "actorUid", "actorEmail", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "DailyBackup": {
+      "title": "DailyBackup",
+      "description": "Daily owner portfolio JSON snapshot stored in Firestore per Africa/Cairo date",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "backupDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "summaryCounts": { "type": "object" },
+        "payloadJson": { "type": "string", "maxLength": 750000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "backupDate", "summaryCounts", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "MarketingListing": {
+      "title": "MarketingListing",
+      "description": "Property marketing listing for rent or sale strictly scoped by ownerId",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["apartment", "villa", "building", "commercial", "office", "land"] },
+        "purpose": { "type": "string", "enum": ["rent", "sale"] },
+        "status": { "type": "string", "enum": ["available", "reserved", "rented", "sold", "under_negotiation"] },
+        "price": { "type": "number" },
+        "areaSqm": { "type": "number" },
+        "governorate": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 100 },
+        "rooms": { "type": "number" },
+        "bathrooms": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "imageUrl": { "type": "string", "maxLength": 100000 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "contactPhone": { "type": "string", "maxLength": 30 },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buildingId", "unitId", "title", "category", "purpose", "status",
+        "price", "areaSqm", "governorate", "district", "rooms", "bathrooms",
+        "featured", "imageUrl", "description", "contactPhone", "viewsCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MarketingLead": {
+      "title": "MarketingLead",
+      "description": "Prospective client inquiry / lead pipeline record scoped by ownerId",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listingId": { "type": "string", "maxLength": 128 },
+        "listingTitle": { "type": "string", "maxLength": 160 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "interestType": { "type": "string", "enum": ["rent", "sale"] },
+        "budget": { "type": "number" },
+        "status": { "type": "string", "enum": ["new", "contacted", "viewing", "negotiating", "closed"] },
+        "source": { "type": "string", "maxLength": 80 },
+        "followUpDate": { "type": "string", "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "listingId", "listingTitle", "clientName", "phone",
+        "interestType", "budget", "status", "source", "followUpDate",
+        "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "AIEmployee": {
+      "title": "AIEmployee",
+      "description": "Specialized autonomous AI employee configuration, permissions, and execution metrics scoped by ownerId",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": {
+          "type": "string",
+          "enum": [
+            "property_manager", "customer_manager", "contract_manager",
+            "collection_manager", "communication_manager", "financial_manager",
+            "maintenance_manager", "reports_excel_manager", "operations_manager"
+          ]
+        },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roleDescAr": { "type": "string", "maxLength": 400 },
+        "roleDescEn": { "type": "string", "maxLength": 400 },
+        "enabled": { "type": "boolean" },
+        "permissions": { "type": "object" },
+        "activeTasks": { "type": "number" },
+        "completedTasks": { "type": "number" },
+        "failedTasks": { "type": "number" },
+        "lastRunAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "employeeId", "titleAr", "titleEn", "roleDescAr", "roleDescEn",
+        "enabled", "permissions", "activeTasks", "completedTasks", "failedTasks",
+        "lastRunAt", "createdAt", "updatedAt"
+      ]
+    },
+    "AIExecutionLog": {
+      "title": "AIExecutionLog",
+      "description": "Auditable execution record for every AI employee tool call, failure, or owner approval gate",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": {
+          "type": "string",
+          "enum": [
+            "property_manager", "customer_manager", "contract_manager",
+            "collection_manager", "communication_manager", "financial_manager",
+            "maintenance_manager", "reports_excel_manager", "operations_manager"
+          ]
+        },
+        "commandText": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "actionType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 80 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["completed", "failed", "pending_approval", "cancelled"] },
+        "summary": { "type": "string", "maxLength": 500 },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "approvalRequired": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "employeeId", "commandText", "actionType", "entityType",
+        "entityId", "status", "summary", "errorMessage", "approvalRequired",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/owners/{ownerId}": {
+      "schema": { "$ref": "#/entities/OwnerSettings" },
+      "description": "Owner profile, payment accounts, webhook secret, and reminder settings"
+    },
+    "/owners/{ownerId}/fcmTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/FcmToken" },
+      "description": "Web push FCM device tokens belonging strictly to ownerId"
+    },
+    "/buildings/{buildingId}": {
+      "schema": { "$ref": "#/entities/Building" },
+      "description": "Buildings managed by an owner"
+    },
+    "/units/{unitId}": {
+      "schema": { "$ref": "#/entities/Unit" },
+      "description": "Units inside an owner's building"
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Active and archived tenant records scoped by ownerId"
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Monthly rent invoices per tenant scoped by ownerId"
+    },
+    "/paymentLinks/{paymentToken}": {
+      "schema": { "$ref": "#/entities/PaymentLink" },
+      "description": "Tokenized public payment pages accessed by /pay/{token}"
+    },
+    "/usedTransactions/{txKey}": {
+      "schema": { "$ref": "#/entities/UsedTransaction" },
+      "description": "Immutable ledger of consumed transfer transaction IDs"
+    },
+    "/messageLogs/{logId}": {
+      "schema": { "$ref": "#/entities/MessageLog" },
+      "description": "WhatsApp and SMS message logs per tenant and building"
+    },
+    "/smsEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SmsEvent" },
+      "description": "Parsed SMS forwarder payment notifications"
+    },
+    "/archivedTenants/{archiveId}": {
+      "schema": { "$ref": "#/entities/ArchivedTenant" },
+      "description": "Immutable archive history when a tenant moves out"
+    },
+    "/meterReadings/{readingId}": {
+      "schema": { "$ref": "#/entities/MeterReading" },
+      "description": "Monthly unit electricity and water meter readings scoped by ownerId"
+    },
+    "/ownerObligations/{obligationId}": {
+      "schema": { "$ref": "#/entities/OwnerObligation" },
+      "description": "Owner payment calendar items (property tax, utility bills, recurring obligations)"
+    },
+    "/periodicTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/PeriodicTask" },
+      "description": "Recurring building preventive maintenance tasks (elevator, fire extinguishers, tanks)"
+    },
+    "/tenantPortals/{portalToken}": {
+      "schema": { "$ref": "#/entities/TenantPortal" },
+      "description": "Tokenized no-login tenant portal accessed via /portal/{portalToken}"
+    },
+    "/maintenanceRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/MaintenanceRequest" },
+      "description": "Maintenance requests with photos, status tracking, and cost scoped by ownerId"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable owner-scoped audit log of all data changes and messages"
+    },
+    "/dailyBackups/{backupId}": {
+      "schema": { "$ref": "#/entities/DailyBackup" },
+      "description": "Daily automated portfolio snapshots scoped by ownerId"
+    },
+    "/marketingListings/{listingId}": {
+      "schema": { "$ref": "#/entities/MarketingListing" },
+      "description": "Owner-scoped property marketing listings"
+    },
+    "/marketingLeads/{leadId}": {
+      "schema": { "$ref": "#/entities/MarketingLead" },
+      "description": "Owner-scoped prospective client inquiries and viewing pipeline"
+    },
+    "/aiEmployees/{empDocId}": {
+      "schema": { "$ref": "#/entities/AIEmployee" },
+      "description": "Per-owner virtual AI workforce roles, permissions, and counters"
+    },
+    "/aiExecutionLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AIExecutionLog" },
+      "description": "Auditable execution & approval log for AI Executive Manager and employees"
+    }
+  }
+}

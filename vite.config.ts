@@ -1,0 +1,173 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+export default defineConfig(({ command }) => {
+  const isDev = command === 'serve';
+  const proxiedHosts = (process.env.NG_ALLOWED_HOSTS || '')
+    .split(',')
+    .map((host) => host.trim())
+    .filter(Boolean);
+  const hmrDisabled = process.env.DISABLE_HMR === 'true';
+
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'firebase-messaging-sw.js'],
+        manifest: {
+          id: '/',
+          name: 'عقاراتي — إدارة الأملاك والإيجارات',
+          short_name: 'عقاراتي',
+          description: 'منصة متكاملة لإدارة العمارات والوحدات والمستأجرين وتحصيل الإيجارات لملاك العقارات في مصر',
+          theme_color: '#0F766E',
+          background_color: '#F7F8FA',
+          display: 'standalone',
+          dir: 'rtl',
+          lang: 'ar',
+          start_url: '/',
+          scope: '/',
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+        devOptions: {
+          enabled: false,
+        },
+      }),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+        },
+      },
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    build: isDev
+      ? undefined
+      : {
+          rolldownOptions: {
+            output: {
+              manualChunks(id: string): string | undefined {
+                if (!id.includes('node_modules')) return undefined;
+                if (id.includes('@firebase/firestore') || id.includes('firebase/firestore')) {
+                  return 'firebase-firestore';
+                }
+                if (id.includes('@firebase/auth') || id.includes('firebase/auth')) {
+                  return 'firebase-auth';
+                }
+                if (id.includes('@firebase/') || id.includes('/firebase/')) {
+                  return 'firebase-core';
+                }
+                if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+                  return 'react-vendor';
+                }
+                if (id.includes('lucide-react') || id.includes('motion') || id.includes('framer-motion')) {
+                  return 'ui-vendor';
+                }
+                return undefined;
+              },
+            },
+          },
+        },
+    ...(isDev
+      ? {
+          server: {
+            port: 3000,
+            host: '0.0.0.0',
+            strictPort: true,
+            ...(proxiedHosts.length > 0
+              ? {
+                  allowedHosts: proxiedHosts,
+                  ws: {
+                    protocol: 'wss',
+                    clientPort: 443,
+                    timeout: 30000,
+                  },
+                }
+              : {}),
+            // Keep HMR active unless DISABLE_HMR=true is explicitly set by the runtime.
+            hmr: !hmrDisabled,
+            watch: hmrDisabled ? null : {},
+          },
+        }
+      : {}),
+    preview: {
+      port: 3000,
+      host: '0.0.0.0',
+      strictPort: true,
+    },
+  };
+});
