@@ -1,0 +1,13 @@
+{
+  "name": "aqart-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AQART AI backend: real model for the in-app assistant and AI roles",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js"
+  }
+}
