@@ -5,18 +5,19 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  FileSpreadsheet,
   Mic,
   MicOff,
+  Radio,
   Send,
   ShieldAlert,
   Sparkles,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
   AIEmployeeConfig,
-  AIEmployeeId,
   AIExecutionLog,
   AppTab,
   ArchivedTenant,
@@ -33,16 +34,16 @@ import {
   Tenant,
   Unit,
 } from '../types';
+import { aiChat, aiTranscribe, AI_BACKEND_URL, WireMessage } from '../services/aiBackend';
 import {
-  AIConversationDraft,
-  ExecutivePendingAction,
-  ExecutivePortfolioContext,
-  executeConfirmedExecutiveAction,
-  getEmployeeTitle,
-  processExecutiveCommand,
-} from '../services/aiExecutiveEngine';
-import { GeneratedReportArtifact } from '../utils/aiDocuments';
-import { useI18n } from '../utils/i18n';
+  buildPortfolioContext,
+  describeToolCall,
+  executeTool,
+  isWriteTool,
+  PortfolioData,
+  ToolRunResult,
+} from '../services/aiTools';
+import { AiToolCall } from '../services/aiBackend';
 
 interface AssistantDrawerProps {
   open: boolean;
@@ -68,17 +69,19 @@ interface AssistantDrawerProps {
   onNavigateTab?: (tab: AppTab) => void;
 }
 
+interface ToolChip {
+  summary: string;
+  ok: boolean;
+}
+
 interface ChatItem {
   id: string;
   role: 'user' | 'assistant';
   text: string;
-  employeeId?: AIEmployeeId;
-  extractedFields?: Record<string, string | number>;
-  duplicateWarnings?: string[];
-  pendingAction?: ExecutivePendingAction | null;
+  tools?: ToolChip[];
+  pendingCall?: AiToolCall | null;
   actionStatus?: 'pending' | 'confirmed' | 'cancelled';
-  generatedDocument?: GeneratedReportArtifact | null;
-  handoffLinks?: Array<{ label: string; url: string }>;
+  model?: string;
 }
 
 interface BrowserSpeechRecognitionEvent {
@@ -101,21 +104,44 @@ interface BrowserSpeechRecognition {
 }
 
 const SUGGESTED_PROMPTS = [
-  'مين ما دفعش الإيجار لحد دلوقتي؟',
-  'ملخص التحصيل للشهر ده كام؟',
-  'اعمل شيت إكسيل بالمتأخرين',
-  'ابعت تذكير لكل المتأخرين',
+  'مين ما دفعش الإيجار الشهر ده؟',
+  'ملخص المحفظة عندي',
+  'الوحدات الشاغرة',
   'ضيف عمارة برج النيل في المعادي',
-  'هل في عقود هتنتهي قريب؟',
+  'إضافة مستأجر على وحدة شاغرة',
 ];
 
-function downloadArtifactBlob(artifact: GeneratedReportArtifact) {
-  const url = URL.createObjectURL(artifact.blob);
+function downloadDuesCsv(rows: Array<{ tenant: string; unit: string; month: string; remaining: number }>) {
+  const header = ['المستأجر', 'الوحدة', 'الشهر', 'المتبقي'];
+  const lines = [header.join(',')].concat(
+    rows.map((r) => [r.tenant, r.unit, r.month, String(r.remaining)].map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+  );
+  const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = artifact.fileName;
+  a.download = `aqart-dues-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function speakArabic(text: string, enabled: boolean) {
+  if (!enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const clean = text
+    .replace(/[*_#`>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 600);
+  if (!clean) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = 'ar-EG';
+    utterance.rate = 1;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    /* ignore */
+  }
 }
 
 export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
@@ -141,47 +167,45 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
   onConsumePrefilledCommand,
   onNavigateTab,
 }) => {
-  const { lang } = useI18n();
   const [messages, setMessages] = useState<ChatItem[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      employeeId: 'operations_manager',
-      text: 'أهلاً بك في المدير التنفيذي «عقاراتي AI».\nوجّه لي أوامر نصية أو صوتية بالعربية أو العامية المصرية أو الإنجليزية: تسجيل عقار ومستأجر، تحصيل كاش أو جزئي، إيقاف أو إرسال تذكيرات، صيانة، مصروفات، أو توليد ملفات Excel / CSV / PDF من بياناتك الحقيقية.',
+      text: 'أهلاً يا فندم. أنا مساعد «عقاراتي» الذكي، متوصل بموديل حقيقي وببياناتك على الحساب.\nاسألني بالعربي أو بالصوت: «مين المتأخرين؟» · «ملخص الشهر» · «ضيف عمارة جديدة» · «إضافة مستأجر على وحدة فاضية».\nأي تعديل في البيانات لازم يتأكد منك الأول قبل التنفيذ.',
     },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [activeDraft, setActiveDraft] = useState<AIConversationDraft | null>(null);
+  const [voiceOut, setVoiceOut] = useState(true);
+  const [backendNote, setBackendNote] = useState('');
 
-  // Free Browser Web Speech API State
   const [speechLang, setSpeechLang] = useState<'ar-EG' | 'en-US'>('ar-EG');
   const [isListening, setIsListening] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [voiceError, setVoiceError] = useState('');
+
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recorderChunksRef = useRef<Blob[]>([]);
+  const wireRef = useRef<WireMessage[]>([]);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const executiveCtx = useMemo<ExecutivePortfolioContext>(
+  const portfolio = useMemo<PortfolioData>(
     () => ({
       ownerId,
       ownerName: settings?.name || 'المالك',
-      currencyCode: settings?.currencyCode || 'EGP',
       settings,
       buildings,
       units,
       tenants,
-      archivedTenants,
       invoices,
       meterReadings,
       maintenanceRequests,
       obligations,
       periodicTasks,
       marketingListings,
-      marketingLeads,
       messageLogs,
-      aiEmployees,
-      aiExecutionLogs,
     }),
     [
       ownerId,
@@ -189,18 +213,29 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
       buildings,
       units,
       tenants,
-      archivedTenants,
       invoices,
       meterReadings,
       maintenanceRequests,
       obligations,
       periodicTasks,
       marketingListings,
-      marketingLeads,
       messageLogs,
-      aiEmployees,
-      aiExecutionLogs,
     ]
+  );
+
+  const activeEmployeeCount = aiEmployees.length > 0 ? aiEmployees.filter((e) => e.enabled).length : 9;
+  const duesRows = useMemo(
+    () =>
+      invoices
+        .filter((inv) => inv.amount - inv.paidAmount > 0)
+        .map((inv) => ({
+          tenant: inv.tenantName,
+          unit: inv.unitLabel,
+          month: inv.monthKey,
+          remaining: Math.max(0, Math.round(inv.amount - inv.paidAmount)),
+        }))
+        .sort((a, b) => b.remaining - a.remaining),
+    [invoices]
   );
 
   useEffect(() => {
@@ -215,67 +250,104 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
   }, [messages, loading]);
 
   useEffect(() => {
-    if (!open && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
+    if (!open) {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (recorderRef.current && recorderRef.current.state === 'recording') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          /* ignore */
+        }
       }
       setIsListening(false);
+      setIsRecording(false);
     }
   }, [open]);
+
+  const patchMessage = (id: string, patch: Partial<ChatItem>) => {
+    setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  };
+
+  const appendAssistant = (text: string, model?: string) => {
+    setMessages((prev) => [
+      ...prev,
+      { id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, role: 'assistant', text, model },
+    ]);
+  };
+
+  const addToolChip = (id: string, chip: ToolChip) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, tools: [...(m.tools || []), chip] } : m))
+    );
+  };
+
+  /** Runs the model <-> tools loop until a final answer or a write that needs confirmation. */
+  const runModelLoop = async (messageId: string) => {
+    for (let step = 0; step < 5; step += 1) {
+      let result;
+      try {
+        result = await aiChat({
+          messages: wireRef.current,
+          mode: 'assistant',
+          context: buildPortfolioContext(portfolio),
+        });
+      } catch (err) {
+        setBackendNote(err instanceof Error ? err.message : 'تعذر الوصول لخدمة الذكاء الاصطناعي.');
+        appendAssistant(
+          'مش قادر أوصل لخدمة الذكاء الاصطناعي دلوقتي. اتأكد من الاتصال وحاول تاني، أو افتح صفحة الفريق لمتابعة الحالة.'
+        );
+        setLoading(false);
+        return;
+      }
+
+      if (result.toolCalls.length > 0) {
+        const writeCall = result.toolCalls.find((call) => isWriteTool(call.name));
+        const readCalls = result.toolCalls.filter((call) => !isWriteTool(call.name));
+
+        for (const call of readCalls) {
+          const outcome: ToolRunResult = await executeTool(call, portfolio);
+          wireRef.current.push({ role: 'tool', toolName: call.name, toolResult: outcome.result });
+          addToolChip(messageId, { summary: outcome.summary, ok: outcome.ok });
+        }
+
+        if (writeCall) {
+          patchMessage(messageId, { pendingCall: writeCall, actionStatus: 'pending' });
+          setLoading(false);
+          return;
+        }
+        continue;
+      }
+
+      const reply = result.reply.trim() || 'تمام، خلصت.';
+      wireRef.current.push({ role: 'assistant', text: reply });
+      appendAssistant(reply, result.model);
+      speakArabic(reply, voiceOut);
+      setLoading(false);
+      return;
+    }
+
+    appendAssistant('الطلب محتاج تفصيل أكتر. جرّب تصيغه أبسط أو على خطوة واحدة.');
+    setLoading(false);
+  };
 
   const dispatchCommand = async (rawText: string) => {
     const clean = rawText.trim();
     if (!clean || loading) return;
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `u_${Date.now()}`,
-        role: 'user',
-        text: clean,
-      },
-    ]);
+    const messageId = `a_${Date.now()}`;
+    setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', text: clean }]);
+    setMessages((prev) => [...prev, { id: messageId, role: 'assistant', text: 'بفكر...' }]);
+    wireRef.current.push({ role: 'user', text: clean });
     setLoading(true);
     setVoiceError('');
-
-    try {
-      const res = await processExecutiveCommand({
-        rawMessage: clean,
-        ctx: executiveCtx,
-        activeDraft,
-      });
-
-      setActiveDraft(res.nextDraft ?? null);
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: 'assistant',
-          text: res.reply,
-          employeeId: res.employeeId,
-          extractedFields: res.extractedFields,
-          duplicateWarnings: res.duplicateWarnings,
-          pendingAction: res.pendingAction || null,
-          actionStatus: res.pendingAction ? 'pending' : undefined,
-          generatedDocument: res.generatedDocument || null,
-        },
-      ]);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e_${Date.now()}`,
-          role: 'assistant',
-          employeeId: 'operations_manager',
-          text: err instanceof Error ? err.message : 'تعذر تنفيذ الأمر حالياً.',
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
+    setBackendNote('');
+    await runModelLoop(messageId);
   };
 
   const handleSendText = async (e: React.FormEvent) => {
@@ -286,15 +358,95 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
     await dispatchCommand(text);
   };
 
-  const handleToggleVoice = () => {
-    setVoiceError('');
-    if (isListening && recognitionRef.current) {
+  const handleConfirmPendingAction = async (messageId: string, call: AiToolCall) => {
+    setLoading(true);
+    const outcome = await executeTool(call, portfolio);
+    wireRef.current.push({ role: 'tool', toolName: call.name, toolResult: outcome.result });
+    addToolChip(messageId, { summary: outcome.summary, ok: outcome.ok });
+    patchMessage(messageId, { pendingCall: null, actionStatus: 'confirmed' });
+    await runModelLoop(messageId);
+  };
+
+  const handleCancelPendingAction = (messageId: string) => {
+    const message = messages.find((m) => m.id === messageId);
+    const call = message?.pendingCall;
+    if (call) {
+      wireRef.current.push({
+        role: 'tool',
+        toolName: call.name,
+        toolResult: { cancelled: true, note: 'المالك رفض تنفيذ الإجراء' },
+      });
+    }
+    patchMessage(messageId, { pendingCall: null, actionStatus: 'cancelled' });
+    appendAssistant('تمام، لغيت الإجراء. محصلش أي تغيير في البيانات.');
+  };
+
+  // ------------------------------------------------------------- voice input
+  const stopRecognition = () => {
+    if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
       } catch {
-        // ignore
+        /* ignore */
       }
-      setIsListening(false);
+    }
+    setIsListening(false);
+  };
+
+  const startServerRecording = async () => {
+    setVoiceError('');
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('no_media');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recorderChunksRef.current = [];
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data && event.data.size > 0) recorderChunksRef.current.push(event.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        setIsRecording(false);
+        const blob = new Blob(recorderChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (!blob.size) {
+          setVoiceError('التسجيل فاضي. جرّب تاني.');
+          return;
+        }
+        setLoading(true);
+        try {
+          const transcript = await aiTranscribe(blob);
+          if (transcript) {
+            setInput(transcript);
+            await dispatchCommand(transcript);
+          } else {
+            setVoiceError('مسمعتش كلام واضح في التسجيل.');
+          }
+        } catch (err) {
+          setVoiceError(err instanceof Error ? err.message : 'تعذر تفريغ التسجيل.');
+        } finally {
+          setLoading(false);
+        }
+      };
+      recorder.start();
+      recorderRef.current = recorder;
+      setIsRecording(true);
+    } catch {
+      setVoiceError('الميكروفون غير متاح في هذا المتصفح. اكتب الطلب نصياً.');
+      setIsRecording(false);
+    }
+  };
+
+  const handleToggleVoice = () => {
+    setVoiceError('');
+    if (isRecording && recorderRef.current) {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    if (isListening) {
+      stopRecognition();
       return;
     }
 
@@ -306,9 +458,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
     const SpeechRecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
 
     if (!SpeechRecCtor) {
-      setVoiceError(
-        'متصفحك الحالي لا يدعم ميزة التعرف الصوتي المجاني (Web Speech API). استخدم Chrome أو Edge أو اكتب الأمر نصياً.'
-      );
+      void startServerRecording();
       return;
     }
 
@@ -321,13 +471,10 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
       let finalCaptured = '';
       rec.onresult = (event) => {
         let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
           const piece = event.results[i][0]?.transcript || '';
-          if (event.results[i].isFinal) {
-            finalCaptured += `${piece} `;
-          } else {
-            interim += piece;
-          }
+          if (event.results[i].isFinal) finalCaptured += `${piece} `;
+          else interim += piece;
         }
         setInterimTranscript(interim.trim());
         if (finalCaptured.trim()) {
@@ -339,9 +486,11 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
         setIsListening(false);
         setInterimTranscript('');
         if (ev?.error === 'not-allowed') {
-          setVoiceError('تم رفض صلاحية الميكروفون. فعّل إذن الميكروفون من إعدادات المتصفح.');
+          setVoiceError('تم رفض صلاحية الميكروفون. فعّل الإذن من إعدادات المتصفح أو استخدم التسجيل عبر الخادم.');
+        } else if (ev?.error === 'network' || ev?.error === 'service-not-allowed') {
+          setVoiceError('التعرف الصوتي في المتصفح غير متاح هنا. جرّب زرار «تسجيل عبر الخادم».');
         } else if (ev?.error !== 'aborted') {
-          setVoiceError(`تعذر الالتقاط الصوتي (${ev?.error || 'خطأ غير متوقع'}). يمكنك الكتابة نصياً.`);
+          setVoiceError(`تعذر الالتقاط الصوتي (${ev?.error || 'خطأ غير متوقع'}).`);
         }
       };
 
@@ -355,59 +504,11 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
       setIsListening(true);
     } catch {
       setIsListening(false);
-      setVoiceError('تعذر بدء الميكروفون في هذا الجهاز.');
+      void startServerRecording();
     }
-  };
-
-  const handleConfirmPendingAction = async (msgId: string, action: ExecutivePendingAction) => {
-    setLoading(true);
-    try {
-      const res = await executeConfirmedExecutiveAction({
-        action,
-        ctx: executiveCtx,
-      });
-
-      setActiveDraft(null);
-      setMessages((prev) => [
-        ...prev.map((m) =>
-          m.id === msgId
-            ? { ...m, actionStatus: res.success ? ('confirmed' as const) : ('cancelled' as const) }
-            : m
-        ),
-        {
-          id: `done_${Date.now()}`,
-          role: 'assistant',
-          employeeId: action.employeeId,
-          text: res.summary,
-          handoffLinks: res.handoffLinks.length > 0 ? res.handoffLinks : undefined,
-        },
-      ]);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `act_err_${Date.now()}`,
-          role: 'assistant',
-          employeeId: action.employeeId,
-          text: err instanceof Error ? err.message : 'تعذر تنفيذ الإجراء.',
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCancelPendingAction = (msgId: string) => {
-    setActiveDraft(null);
-    setMessages((prev) =>
-      prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'cancelled' } : m))
-    );
   };
 
   if (!open) return null;
-
-  const activeEmployeeCount =
-    aiEmployees.length > 0 ? aiEmployees.filter((e) => e.enabled).length : 9;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-end no-print">
@@ -419,16 +520,30 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-slate-100 truncate">
-                المدير التنفيذي «عقاراتي AI»
-              </h2>
+              <h2 className="text-sm font-bold text-slate-100 truncate">مساعد عقاراتي الذكي</h2>
               <p className="text-[11px] text-slate-400 truncate">
-                فريق من {activeEmployeeCount}/9 موظفاً مفعلين · تنفيذ مقيد بتأكيدك
+                موديل حقيقي · بياناتك من حسابك · {activeEmployeeCount}/9 موظفين مفعلين
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setVoiceOut((prev) => !prev)}
+              title={voiceOut ? 'إيقاف الرد الصوتي' : 'تشغيل الرد الصوتي'}
+              className="h-8 px-2 rounded-lg border border-amber-400/30 bg-[#10203D] text-[11px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center gap-1 cursor-pointer"
+            >
+              {voiceOut ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadDuesCsv(duesRows)}
+              title="تصدير المتأخرات CSV"
+              className="h-8 px-2 rounded-lg border border-amber-400/30 bg-[#10203D] text-[11px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
             {onNavigateTab && (
               <button
                 type="button"
@@ -452,33 +567,22 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
           </div>
         </div>
 
-        {/* Active Conversation Draft Context Bar */}
-        {activeDraft && (
-          <div className="px-4 py-2 bg-[#122444] border-b border-amber-400/25 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-amber-200 truncate">
-              مسودة نشطة ({getEmployeeTitle(activeDraft.employeeId, lang)}) — أرسل التفاصيل أو «إلغاء»
-            </span>
-            <button
-              type="button"
-              onClick={() => setActiveDraft(null)}
-              className="text-[11px] font-bold text-slate-300 hover:text-white cursor-pointer shrink-0"
-            >
-              إنهاء المسودة
-            </button>
+        {backendNote && (
+          <div className="px-4 py-2 bg-rose-950/60 border-b border-rose-500/30 text-[11px] text-rose-200 flex items-start gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>{backendNote}</span>
           </div>
         )}
 
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#060D1D]">
           {messages.map((m) => (
-            <div
-              key={m.id}
-              className={`flex flex-col ${m.role === 'user' ? 'items-start' : 'items-end'}`}
-            >
-              {m.role === 'assistant' && m.employeeId && (
+            <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-start' : 'items-end'}`}>
+              {m.role === 'assistant' && (
                 <div className="mb-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#F3DC93]/90">
                   <Bot className="w-3 h-3 text-[#D4AF37]" />
-                  <span>{getEmployeeTitle(m.employeeId, lang)}</span>
+                  <span>مساعد عقاراتي</span>
+                  {m.model ? <span className="text-slate-500 font-normal">· {m.model}</span> : null}
                 </div>
               )}
 
@@ -492,77 +596,40 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
                 {m.text}
               </div>
 
-              {/* Duplicate Warnings */}
-              {m.duplicateWarnings && m.duplicateWarnings.length > 0 && (
-                <div className="mt-1.5 max-w-[90%] rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 flex items-start gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-300" />
-                  <span>{m.duplicateWarnings.join(' · ')}</span>
-                </div>
-              )}
-
-              {/* Generated Excel / CSV / Printable PDF Artifact */}
-              {m.generatedDocument && (
-                <div className="mt-2 max-w-[92%] w-full rounded-2xl border border-emerald-400/35 bg-[#0E2434] p-3 flex items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex items-center gap-2">
-                    <FileSpreadsheet className="w-5 h-5 text-emerald-300 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate" dir="ltr">
-                        {m.generatedDocument.fileName}
-                      </div>
-                      <div className="text-[11px] text-emerald-200/80">
-                        {m.generatedDocument.rowCount} سجل جاهز للتنزيل
-                      </div>
+              {m.tools && m.tools.length > 0 && (
+                <div className="mt-1.5 max-w-[92%] w-full space-y-1">
+                  {m.tools.map((tool, index) => (
+                    <div
+                      key={`${tool.summary}_${index}`}
+                      className={`rounded-xl border px-3 py-1.5 text-[11px] flex items-start gap-1.5 ${
+                        tool.ok
+                          ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                          : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                      }`}
+                    >
+                      {tool.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      )}
+                      <span>{tool.summary}</span>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => downloadArtifactBlob(m.generatedDocument!)}
-                    className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>تنزيل</span>
-                  </button>
+                  ))}
                 </div>
               )}
 
-              {/* WhatsApp / SMS Direct Handoff Links */}
-              {m.handoffLinks && m.handoffLinks.length > 0 && (
-                <div className="mt-2 max-w-[92%] w-full rounded-2xl border border-amber-400/30 bg-[#10203B] p-3 space-y-1.5">
-                  <div className="text-[11px] font-bold text-[#F3DC93]">
-                    روابط الإرسال المباشر الجاهزة (موثقة في السجل):
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {m.handoffLinks.map((lnk, idx) => (
-                      <a
-                        key={`${lnk.url}_${idx}`}
-                        href={lnk.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-8 px-2.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
-                      >
-                        <span>{lnk.label}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Mandatory Confirmation Gate Card */}
-              {m.pendingAction && m.actionStatus === 'pending' && (
+              {m.pendingCall && m.actionStatus === 'pending' && (
                 <div className="mt-2 max-w-[92%] w-full rounded-2xl border border-amber-400/40 bg-[#14233F] p-3.5 space-y-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-amber-200">
                     <ShieldAlert className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                    <span>بوابة تأكيد المالك قبل التعديل في قاعدة البيانات</span>
+                    <span>تأكيد المالك قبل الكتابة في قاعدة البيانات</span>
                   </div>
-                  <div className="text-xs text-slate-200 font-medium">
-                    {m.pendingAction.summaryArabic}
-                  </div>
+                  <div className="text-xs text-slate-200 font-medium">{describeToolCall(m.pendingCall)}</div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       disabled={loading}
-                      onClick={() => handleConfirmPendingAction(m.id, m.pendingAction!)}
+                      onClick={() => void handleConfirmPendingAction(m.id, m.pendingCall as AiToolCall)}
                       className="flex-1 h-9 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
                     >
                       تأكيد التنفيذ
@@ -582,32 +649,28 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
               {m.actionStatus === 'confirmed' && (
                 <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>تم التنفيذ والتوثيق في سجل العمليات</span>
+                  <span>تم التنفيذ وكتابة السجل</span>
                 </div>
               )}
               {m.actionStatus === 'cancelled' && (
-                <div className="mt-1 text-[11px] font-semibold text-slate-500">
-                  تم إلغاء العملية أو إيقافها.
-                </div>
+                <div className="mt-1 text-[11px] font-semibold text-slate-500">تم إلغاء العملية.</div>
               )}
             </div>
           ))}
           {loading && (
-            <div className="text-xs text-amber-200/80 text-center py-2">
-              جاري التحليل والتنفيذ عبر فريق عقاراتي AI...
-            </div>
+            <div className="text-xs text-amber-200/80 text-center py-2">جاري التفكير والتنفيذ عبر الموديل...</div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Quick Prompts */}
+        {/* Quick prompts */}
         <div className="px-4 py-2 border-t border-amber-400/15 bg-[#091326] flex items-center gap-1.5 overflow-x-auto">
           {SUGGESTED_PROMPTS.map((q) => (
             <button
               key={q}
               type="button"
               disabled={loading}
-              onClick={() => dispatchCommand(q)}
+              onClick={() => void dispatchCommand(q)}
               className="px-2.5 py-1.5 rounded-lg bg-[#101F3A] border border-amber-400/20 hover:border-amber-400/45 text-[11px] font-semibold text-amber-100 whitespace-nowrap cursor-pointer"
             >
               {q}
@@ -615,8 +678,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
           ))}
         </div>
 
-        {/* Voice Status / Live Transcript / Errors */}
-        {(isListening || interimTranscript || voiceError) && (
+        {(isListening || isRecording || interimTranscript || voiceError) && (
           <div className="px-4 py-2 bg-[#112242] border-t border-amber-400/20 text-[11px]">
             {isListening && (
               <div className="text-emerald-300 font-bold flex items-center gap-2">
@@ -627,15 +689,18 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
                 </span>
               </div>
             )}
+            {isRecording && (
+              <div className="text-emerald-300 font-bold flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                <span>جاري التسجيل عبر الخادم... اضغط الميكروفون تاني عشان توقف ويفرّغ.</span>
+              </div>
+            )}
             {voiceError && <div className="text-rose-300 font-semibold">{voiceError}</div>}
           </div>
         )}
 
-        {/* Input Bar with Real Web Speech API Microphone */}
-        <form
-          onSubmit={handleSendText}
-          className="p-3.5 border-t border-amber-400/20 bg-[#081022] flex items-center gap-2"
-        >
+        {/* Input bar */}
+        <form onSubmit={handleSendText} className="p-3.5 border-t border-amber-400/20 bg-[#081022] flex items-center gap-2">
           <button
             type="button"
             onClick={() => setSpeechLang((prev) => (prev === 'ar-EG' ? 'en-US' : 'ar-EG'))}
@@ -648,21 +713,31 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
           <button
             type="button"
             onClick={handleToggleVoice}
-            title={isListening ? 'إيقاف الميكروفون' : 'إدخال صوتي مجاني (Web Speech)'}
+            title={isListening || isRecording ? 'إيقاف الميكروفون' : 'إدخال صوتي'}
             className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 border transition-colors cursor-pointer ${
-              isListening
+              isListening || isRecording
                 ? 'border-rose-400 bg-rose-600 text-white animate-pulse'
                 : 'border-amber-400/30 bg-[#0F1D36] text-[#F3DC93] hover:bg-[#172C52]'
             }`}
           >
-            {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            {isListening || isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void startServerRecording()}
+            disabled={isRecording || loading}
+            title="تسجيل صوتي وتفريغه على الخادم"
+            className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 border border-amber-400/30 bg-[#0F1D36] text-[#F3DC93] hover:bg-[#172C52] disabled:opacity-50 cursor-pointer"
+          >
+            <Radio className="w-4 h-4" />
           </button>
 
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="وجّه أمراً صوتياً أو نصياً (عربي / مصري / English)..."
+            placeholder="اسأل أو اطلب أي إجراء (عربي / مصري / English)..."
             className="flex-1 h-11 px-3.5 rounded-xl aq-input text-sm"
           />
 
@@ -674,6 +749,18 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
             <Send className="w-4 h-4" />
           </button>
         </form>
+
+        <div className="px-4 py-1.5 text-[10px] text-slate-500 bg-[#081022] border-t border-amber-400/10 flex items-center justify-between">
+          <span dir="ltr">{AI_BACKEND_URL.replace('https://', '')}</span>
+          <a
+            className="inline-flex items-center gap-1 hover:text-amber-300"
+            href="https://aqart.onrender.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
       </div>
     </div>
   );
