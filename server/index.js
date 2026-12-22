@@ -190,12 +190,21 @@ async function resolveModel() {
   return 'gemini-2.5-flash';
 }
 
-async function callGemini(model, body) {
-  const res = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify(body),
-  });
+async function callGemini(model, body, timeoutMs = 45000) {
+  const send = () =>
+    fetch(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+  let res = await send();
+  if (res.status === 429 || res.status === 503) {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    res = await send();
+  }
+
   const text = await res.text();
   if (!res.ok) {
     let message = text.slice(0, 400);
@@ -210,6 +219,38 @@ async function callGemini(model, body) {
     throw err;
   }
   return JSON.parse(text);
+}
+
+/**
+ * Tries each model in order until one answers. Covers retired models, 503
+ * demand spikes and models that do not accept audio, so a single bad model
+ * can never hang or fail a whole turn.
+ */
+async function generateWithFallback(models, body, timeoutMs = 45000) {
+  const chain = models.filter((m, i) => Boolean(m) && models.indexOf(m) === i);
+  let lastError = null;
+  for (const model of chain) {
+    try {
+      const data = await callGemini(model, body, timeoutMs);
+      return { data, model };
+    } catch (error) {
+      lastError = error;
+      const status = Number(error?.status || 0);
+      // A caller-side error (bad request / auth) will not improve on another model.
+      if (status === 400 || status === 401 || status === 403) break;
+    }
+  }
+  throw lastError || new Error('all_models_failed');
+}
+
+function chatModelChain() {
+  const preferred = String(process.env.GEMINI_MODEL || '').trim();
+  return [preferred, 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.5-flash'].filter(Boolean);
+}
+
+function voiceModelChain() {
+  const preferred = String(process.env.GEMINI_VOICE_MODEL || '').trim();
+  return [preferred, 'gemini-3.5-transcribe', 'gemini-3.5-flash'].filter(Boolean);
 }
 
 function partsToText(parts) {
@@ -383,7 +424,6 @@ async function handleChat(req, res, uid) {
   const contents = toContents(body.messages);
   if (!contents.length) return fail(res, 400, 'empty', 'لا توجد رسائل.');
 
-  const model = await resolveModel();
   const payload = {
     systemInstruction: {
       parts: [{ text: buildSystemInstruction(mode, body.roleId) + contextBlock(body.context) }],
@@ -393,7 +433,7 @@ async function handleChat(req, res, uid) {
   };
   if (mode === 'assistant') payload.tools = [{ functionDeclarations: FUNCTION_DECLARATIONS }];
 
-  const data = await callGemini(model, payload);
+  const { data, model } = await generateWithFallback(chatModelChain(), payload, 45000);
   const candidate = data?.candidates?.[0];
   const parts = candidate?.content?.parts || [];
   const toolCalls = parts
@@ -424,8 +464,7 @@ async function handleVoice(req, res, uid) {
   const mimeType = String(body.mimeType || 'audio/webm');
   if (!audio || audio.length < 100) return fail(res, 400, 'empty_audio', 'لم يصل صوت.');
 
-  const model = await resolveModel();
-  const data = await callGemini(model, {
+  const { data, model } = await generateWithFallback(voiceModelChain(), {
     systemInstruction: {
       parts: [
         {
@@ -443,7 +482,7 @@ async function handleVoice(req, res, uid) {
       },
     ],
     generationConfig: { temperature: 0, maxOutputTokens: 400 },
-  });
+  }, 30000);
 
   const candidate = data?.candidates?.[0];
   return json(res, 200, {
