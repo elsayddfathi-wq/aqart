@@ -60,6 +60,7 @@ import {
   ProactiveAlertItem,
 } from '../services/aiExecutiveEngine';
 import { generateAIDocumentReport } from '../utils/aiDocuments';
+import { AIWorkforceLive } from './AIWorkforceLive';
 
 interface AIWorkforceViewProps {
   ownerId: string;
@@ -453,6 +454,19 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <AIWorkforceLive
+        ownerId={ownerId}
+        ownerName={ownerName}
+        settings={settings}
+        buildings={buildings}
+        units={units}
+        tenants={tenants}
+        invoices={invoices}
+        maintenanceRequests={maintenanceRequests}
+        obligations={obligations}
+        marketingListings={marketingListings}
+        aiEmployees={aiEmployees}
+      />
       {/* Header & Quick Executive Command Bar */}
       <section className="aq-card-gold rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
