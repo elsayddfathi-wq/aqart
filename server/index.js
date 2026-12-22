@@ -464,20 +464,17 @@ async function handleVoice(req, res, uid) {
   const mimeType = String(body.mimeType || 'audio/webm');
   if (!audio || audio.length < 100) return fail(res, 400, 'empty_audio', 'لم يصل صوت.');
 
+  // Note: the transcribe models reject system instructions, so the instruction
+  // travels in the user turn instead.
   const { data, model } = await generateWithFallback(voiceModelChain(), {
-    systemInstruction: {
-      parts: [
-        {
-          text: 'أنت محرّك تفريغ صوتي. حوّل الكلام العربي (الفصحى أو العامية المصرية) إلى نص عربي مكتوب كما قيل. أخرج النص فقط بدون أي شرح أو علامات إضافية.',
-        },
-      ],
-    },
     contents: [
       {
         role: 'user',
         parts: [
           { inlineData: { mimeType, data: audio } },
-          { text: 'فرّغ هذا التسجيل الصوتي إلى نص عربي.' },
+          {
+            text: 'فرّغ هذا التسجيل الصوتي إلى نص عربي مكتوب كما قيل (فصحى أو عامية مصرية). اكتب النص فقط بدون أي شرح أو علامات إضافية.',
+          },
         ],
       },
     ],
