@@ -1460,5 +1460,225 @@ service cloud.firestore {
         ]);
       allow delete: if false;
     }
+
+    // ------------------------------------------------------------
+    // Marketplace — public listings, orgs/team, ad wallet
+    // Public read is limited to published listings; every write is
+    // bound to the signed-in owner or to a member of the listing's org.
+    // ------------------------------------------------------------
+    function isValidListingToken(t) {
+      return t is string && t.size() >= 8 && t.size() <= 64 && t.matches('^lst_[a-z0-9]+$');
+    }
+
+    function isValidListingOrgId(orgId) {
+      return orgId is string && (orgId.size() == 0 || isValidId(orgId));
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn()
+        && orgId is string
+        && orgId.size() > 0
+        && exists(/databases/$(database)/documents/orgMembers/$(orgId + '__' + request.auth.uid));
+    }
+
+    function canManageListing(data) {
+      return isSignedIn()
+        && (
+          data.ownerId == request.auth.uid
+          || (data.orgId is string && data.orgId.size() > 0 && isOrgMember(data.orgId))
+        );
+    }
+
+    function isValidListingShape(d) {
+      return d.keys().hasAll([
+          'token', 'ownerId', 'orgId', 'publisherKind', 'publisherName', 'publisherPhone',
+          'purpose', 'kind', 'title', 'description', 'price', 'pricePeriod', 'area', 'rooms',
+          'bathrooms', 'floor', 'furnished', 'photos', 'status', 'verified', 'views', 'promotion',
+          'country', 'countryCode', 'currency', 'areaUnit', 'language', 'timezone', 'phoneFormat',
+          'governorate', 'city', 'district', 'addressLine', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'token', 'ownerId', 'orgId', 'publisherKind', 'publisherName', 'publisherPhone',
+          'purpose', 'kind', 'title', 'description', 'price', 'pricePeriod', 'area', 'rooms',
+          'bathrooms', 'floor', 'furnished', 'photos', 'status', 'verified', 'views', 'promotion',
+          'country', 'countryCode', 'currency', 'areaUnit', 'language', 'timezone', 'phoneFormat',
+          'governorate', 'city', 'district', 'addressLine', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(d.ownerId, 1, 128)
+        && isValidListingOrgId(d.orgId)
+        && d.publisherKind in ['owner', 'broker', 'company']
+        && isValidString(d.publisherName, 0, 80)
+        && isValidString(d.publisherPhone, 6, 20)
+        && d.purpose in ['rent', 'sale']
+        && d.kind in ['apartment', 'studio', 'villa', 'chalet', 'office', 'shop', 'warehouse', 'land']
+        && isValidString(d.title, 1, 120)
+        && isValidString(d.description, 0, 1200)
+        && d.price is number && d.price >= 0 && d.price <= 1000000000
+        && d.pricePeriod in ['month', 'total']
+        && d.area is number && d.area >= 0 && d.area <= 1000000
+        && d.rooms is number && d.rooms >= 0 && d.rooms <= 20
+        && d.bathrooms is number && d.bathrooms >= 0 && d.bathrooms <= 20
+        && d.floor is number && d.floor >= -5 && d.floor <= 80
+        && d.furnished is bool
+        && d.photos is list && d.photos.size() <= 4
+        && d.status in ['published', 'paused', 'deleted']
+        && d.verified is bool
+        && d.views is number && d.views >= 0
+        && isValidString(d.country, 0, 40)
+        && isValidString(d.countryCode, 0, 4)
+        && isValidString(d.currency, 0, 6)
+        && isValidString(d.areaUnit, 0, 12)
+        && isValidString(d.language, 0, 8)
+        && isValidString(d.timezone, 0, 40)
+        && isValidString(d.governorate, 0, 40)
+        && isValidString(d.city, 0, 60)
+        && isValidString(d.district, 0, 60)
+        && isValidString(d.addressLine, 0, 200);
+    }
+
+    match /publicListings/{token} {
+      allow get: if resource.data.status == 'published' || canManageListing(resource.data);
+      allow list: if resource.data.status == 'published';
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidListingToken(token)
+        && isValidListingShape(incoming())
+        && incoming().token == token
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidListingShape(incoming())
+        && canManageListing(existing())
+        && incoming().token == existing().token
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && canManageListing(existing());
+    }
+
+    function isValidOrgShape(d) {
+      return d.keys().hasAll([
+          'id', 'name', 'type', 'ownerId', 'country', 'countryCode', 'currency',
+          'areaUnit', 'language', 'timezone', 'phoneFormat', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'name', 'type', 'ownerId', 'country', 'countryCode', 'currency',
+          'areaUnit', 'language', 'timezone', 'phoneFormat', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(d.name, 1, 80)
+        && d.type in ['owner', 'broker', 'company']
+        && isValidString(d.ownerId, 1, 128);
+    }
+
+    match /orgs/{orgId} {
+      allow get: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isOrgMember(orgId));
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(orgId)
+        && isValidOrgShape(incoming())
+        && incoming().id == orgId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && isValidOrgShape(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    function isValidOrgMemberShape(d) {
+      return d.keys().hasAll(['orgId', 'uid', 'role', 'name', 'email', 'status', 'inviteCode', 'joinedAt'])
+        && d.keys().hasOnly(['orgId', 'uid', 'role', 'name', 'email', 'status', 'inviteCode', 'joinedAt'])
+        && isValidId(d.orgId)
+        && isValidString(d.uid, 1, 128)
+        && d.role in ['owner', 'manager', 'broker']
+        && isValidString(d.name, 0, 80)
+        && isValidString(d.email, 0, 120)
+        && d.status == 'active';
+    }
+
+    match /orgMembers/{memberId} {
+      allow get: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow list: if isSignedIn() && isOrgMember(resource.data.orgId);
+      allow create: if isSignedIn()
+        && isValidOrgMemberShape(incoming())
+        && incoming().uid == request.auth.uid
+        && memberId == incoming().orgId + '__' + request.auth.uid
+        && incoming().joinedAt == request.time
+        && (
+          (
+            incoming().role == 'owner'
+            && incoming().inviteCode == ''
+            && incoming().orgId == 'org_' + request.auth.uid
+          )
+          || (
+            incoming().inviteCode is string
+            && incoming().inviteCode.size() > 0
+            && exists(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode))
+            && get(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode)).data.email == request.auth.token.email
+            && get(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode)).data.orgId == incoming().orgId
+            && get(/databases/$(database)/documents/orgInvites/$(incoming().inviteCode)).data.status == 'pending'
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    match /orgInvites/{code} {
+      allow get: if isSignedIn()
+        && (resource.data.email == request.auth.token.email || resource.data.createdBy == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.email == request.auth.token.email;
+      allow create: if isSignedIn()
+        && isValidId(code)
+        && incoming().keys().hasAll(['code', 'orgId', 'orgName', 'email', 'role', 'createdBy', 'status', 'createdAt'])
+        && incoming().keys().hasOnly(['code', 'orgId', 'orgName', 'email', 'role', 'createdBy', 'status', 'createdAt'])
+        && incoming().code == code
+        && incoming().createdBy == request.auth.uid
+        && isOrgMember(incoming().orgId)
+        && incoming().role in ['manager', 'broker']
+        && isValidString(incoming().email, 5, 120)
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && (
+          existing().createdBy == request.auth.uid
+          || (resource.data.email == request.auth.token.email && incoming().status == 'claimed')
+        );
+      allow delete: if isSignedIn() && existing().createdBy == request.auth.uid;
+    }
+
+    match /adWallets/{uid} {
+      allow get: if isSignedIn() && uid == request.auth.uid;
+      allow create: if isSignedIn()
+        && uid == request.auth.uid
+        && incoming().keys().hasAll(['uid', 'balance', 'currency', 'ledger', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'balance', 'currency', 'ledger', 'updatedAt'])
+        && incoming().uid == uid
+        && incoming().balance == 0
+        && incoming().ledger.size() == 0;
+      allow update: if isSignedIn()
+        && uid == request.auth.uid
+        && incoming().keys().hasOnly(['uid', 'balance', 'currency', 'ledger', 'updatedAt'])
+        && incoming().uid == uid
+        && incoming().currency == existing().currency
+        && incoming().balance is number && incoming().balance >= 0 && incoming().balance <= 100000000
+        && incoming().ledger is list
+        && incoming().ledger.size() == existing().ledger.size() + 1
+        && incoming().ledger.size() <= 80
+        && incoming().ledger[0].kind in ['topup', 'spend', 'refund', 'bonus']
+        && incoming().ledger[0].amount is number
+        && incoming().ledger[0].amount >= 0
+        && incoming().ledger[0].amount <= 1000000
+        && (
+          (incoming().ledger[0].kind == 'spend' && incoming().balance == existing().balance - incoming().ledger[0].amount)
+          || (incoming().ledger[0].kind != 'spend' && incoming().balance == existing().balance)
+        );
+      allow delete: if false;
+    }
   }
 }
