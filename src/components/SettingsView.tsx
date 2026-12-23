@@ -225,7 +225,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const webhookPlaceholder = `sms-webhook://${ownerId}`;
+  const webhookPlaceholder = `غير متاح — يحتاج خادم استقبال (${ownerId})`;
 
   const handleCopy = async (key: string, val: string) => {
     try {
@@ -905,23 +905,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
             <div className="font-bold text-white">WhatsApp Business Cloud API</div>
-            <div className="text-amber-300 font-semibold mt-1">يتفعّل لاحقًا</div>
+            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج حساب WhatsApp Business</div>
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
             <div className="font-bold text-white">بوابة رسائل SMS والجدولة الآلية</div>
-            <div className="text-amber-300 font-semibold mt-1">يتفعّل لاحقًا</div>
+            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج حساب بوابة SMS</div>
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
             <div className="font-bold text-white">الوظائف السحابية المجدولة</div>
-            <div className="text-amber-300 font-semibold mt-1">يتفعّل لاحقًا</div>
+            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج خطة مدفوعة (Blaze)</div>
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
-            <div className="font-bold text-white">التخزين السحابي للمرفقات</div>
-            <div className="text-amber-300 font-semibold mt-1">يتفعّل لاحقًا</div>
+            <div className="font-bold text-white">مرفقات المستأجرين (بطاقة وعقد)</div>
+            <div className="text-emerald-300 font-semibold mt-1">تعمل الآن — تُحفظ في حسابك</div>
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
             <div className="font-bold text-white">الذكاء الاصطناعي السحابي وإشعارات الخلفية</div>
-            <div className="text-amber-300 font-semibold mt-1">يتفعّل لاحقًا</div>
+            <div className="text-amber-300 font-semibold mt-1">المساعد الذكي يعمل — إشعارات الخلفية غير مفعّلة</div>
           </div>
         </div>
       </section>

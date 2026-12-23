@@ -111,7 +111,7 @@ export const LoginScreen: React.FC = () => {
             </div>
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              <span>تذكيرات واتساب فورية وتقارير Excel بالعربية ونسخ احتياطي آمن</span>
+              <span>تذكير واتساب بضغطة واحدة لكل مستأجر وتقارير Excel بالعربية ونسخ احتياطي آمن</span>
             </div>
           </div>
 

@@ -400,7 +400,7 @@ export const BuildingsView: React.FC<BuildingsViewProps> = ({
                   مراسلة سكان {broadcastBuilding.name}
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  الإرسال الجماعي الآلي (API / SMS): يتفعّل لاحقًا
+                  إرسال فردي بضغطة واحدة لكل ساكن عبر واتساب (يعمل الآن)
                 </p>
               </div>
               <button
@@ -414,7 +414,7 @@ export const BuildingsView: React.FC<BuildingsViewProps> = ({
 
             <div className="p-5 space-y-4 overflow-y-auto">
               <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100 font-semibold">
-                الإرسال الجماعي التلقائي بضغطة واحدة (WhatsApp Business API / SMS): يتفعّل لاحقًا — يمكنك الإرسال فوراً لكل ساكن عبر واتساب المباشر أدناه:
+                الإرسال الآلي عبر WhatsApp Business API أو SMS غير مفعّل (يحتاج حساب إرسال). استخدم الأزرار أدناه لإرسال الرسالة لكل ساكن على واتساب بضغطة واحدة:
               </div>
 
               <div className="space-y-1.5">

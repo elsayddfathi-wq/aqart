@@ -1471,7 +1471,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
             <span className="text-[11px] font-semibold text-amber-200 bg-[#081224] border border-amber-400/30 px-2.5 py-1 rounded-lg w-fit">
-              التذكيرات التلقائية المجدولة: يتفعّل لاحقًا
+              تذكير يدوي بضغطة لكل مستأجر (لا يوجد إرسال آلي مجدول)
             </span>
           </div>
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Edit3,
@@ -15,6 +15,13 @@ import {
 import { ArchivedTenant, Building, Invoice, OwnerSettings, Tenant, TenantRating, Unit } from '../types';
 import { formatCairoDate, formatCairoMonthYear, formatEGP, getCairoDateParts } from '../utils/cairoTime';
 import { generatePaymentRefCode } from '../utils/validation';
+import {
+  attachmentPermissionMessage,
+  deleteAttachment,
+  isAttachmentRef,
+  loadAttachment,
+  storeAttachment,
+} from '../utils/attachments';
 import { formatArabicFirestoreError } from '../firebase';
 import {
   archiveTenantAndVacateUnit,
@@ -88,6 +95,9 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
   const [privateNote, setPrivateNote] = useState('');
   const [rating, setRating] = useState<TenantRating>('committed');
   const [uploadingNote, setUploadingNote] = useState('');
+  const [idPhotoPreview, setIdPhotoPreview] = useState('');
+  const [contractPreview, setContractPreview] = useState('');
+  const [uploadingKind, setUploadingKind] = useState<'' | 'id_photo' | 'contract'>('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -206,12 +216,86 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
     folder: 'id_photos' | 'contracts'
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (folder === 'contracts') {
-      setContractFileName(file.name);
+    const kind = folder === 'contracts' ? 'contract' : 'id_photo';
+    setUploadingKind(kind);
+    setUploadingNote('جاري رفع الملف وحفظه في حسابك...');
+    try {
+      const result = await storeAttachment({
+        ownerId,
+        tenantId: editingTenant?.id || 'draft',
+        kind,
+        file,
+      });
+      if (kind === 'contract') {
+        setContractFileUrl(result.ref);
+        setContractFileName(result.fileName);
+        setContractPreview(result.dataUrl);
+      } else {
+        setIdPhotoUrl(result.ref);
+        setIdPhotoPreview(result.dataUrl);
+      }
+      setUploadingNote(
+        kind === 'contract'
+          ? 'تم رفع العقد وحفظه في حسابك. لا تنسَ حفظ بيانات المستأجر.'
+          : 'تم رفع صورة البطاقة وحفظها في حسابك. لا تنسَ حفظ بيانات المستأجر.'
+      );
+    } catch (err) {
+      setUploadingNote(
+        attachmentPermissionMessage(err) ||
+          (err instanceof Error ? err.message : 'تعذر رفع الملف. حاول مرة أخرى.')
+      );
+    } finally {
+      setUploadingKind('');
     }
-    setUploadingNote('رفع الملفات السحابي: يتفعّل لاحقًا — تم حفظ اسم الملف فقط.');
   };
+
+  const handleRemoveAttachment = async (kind: 'id_photo' | 'contract') => {
+    const refValue = kind === 'id_photo' ? idPhotoUrl : contractFileUrl;
+    try {
+      if (isAttachmentRef(refValue)) await deleteAttachment(refValue);
+    } catch {
+      /* الحذف غير حاسم: نكمل بإزالة المرجع من النموذج */
+    }
+    if (kind === 'id_photo') {
+      setIdPhotoUrl('');
+      setIdPhotoPreview('');
+    } else {
+      setContractFileUrl('');
+      setContractFileName('');
+      setContractPreview('');
+    }
+    setUploadingNote('تم حذف الملف من حسابك.');
+  };
+
+  // تحميل معاينات المرفقات المحفوظة عند فتح نموذج التعديل
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      if (!showFormModal) return;
+      try {
+        if (isAttachmentRef(idPhotoUrl)) {
+          const att = await loadAttachment(idPhotoUrl);
+          if (!cancelled) setIdPhotoPreview(att?.dataUrl || '');
+        } else if (!cancelled) {
+          setIdPhotoPreview(idPhotoUrl || '');
+        }
+        if (isAttachmentRef(contractFileUrl)) {
+          const att = await loadAttachment(contractFileUrl);
+          if (!cancelled) setContractPreview(att?.dataUrl || '');
+        } else if (!cancelled) {
+          setContractPreview(contractFileUrl || '');
+        }
+      } catch {
+        /* المعاينة اختيارية */
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [showFormModal, idPhotoUrl, contractFileUrl]);
 
   const handleSaveTenant = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -798,37 +882,81 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
 
               {/* Storage Uploads */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
-                <label className="p-3 rounded-xl border border-dashed border-amber-400/35 bg-[#081224] hover:border-amber-300 cursor-pointer flex items-center gap-3">
-                  <Upload className="w-5 h-5 text-[#D4AF37] shrink-0" />
-                  <div className="min-w-0 text-xs">
-                    <div className="font-semibold text-white">صورة البطاقة الشخصية</div>
-                    <div className="text-amber-300 truncate">
-                      {idPhotoUrl ? 'تم رفع الصورة' : 'رفع الملفات السحابي: يتفعّل لاحقًا'}
+                <div className="space-y-2">
+                  <label className="p-3 rounded-xl border border-dashed border-amber-400/35 bg-[#081224] hover:border-amber-300 cursor-pointer flex items-center gap-3">
+                    <Upload className="w-5 h-5 text-[#D4AF37] shrink-0" />
+                    <div className="min-w-0 text-xs">
+                      <div className="font-semibold text-white">صورة البطاقة الشخصية</div>
+                      <div className="text-amber-300 truncate">
+                        {uploadingKind === 'id_photo'
+                          ? 'جاري الرفع...'
+                          : idPhotoUrl
+                            ? 'تم رفع الصورة (اضغط للتغيير)'
+                            : 'اضغط لرفع صورة البطاقة (تُحفظ في حسابك)'}
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => handleFileUpload(e, 'id_photos')}
-                  />
-                </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleFileUpload(e, 'id_photos')}
+                    />
+                  </label>
+                  {idPhotoPreview && (
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={idPhotoPreview}
+                        alt="صورة البطاقة"
+                        className="h-16 w-24 object-cover rounded-lg border border-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveAttachment('id_photo')}
+                        className="text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer"
+                      >
+                        حذف الصورة
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-                <label className="p-3 rounded-xl border border-dashed border-amber-400/35 bg-[#081224] hover:border-amber-300 cursor-pointer flex items-center gap-3">
-                  <FileText className="w-5 h-5 text-[#D4AF37] shrink-0" />
-                  <div className="min-w-0 text-xs">
-                    <div className="font-semibold text-white">ملف عقد الإيجار (PDF / صورة)</div>
-                    <div className="text-slate-400 truncate">
-                      {contractFileName || (contractFileUrl ? 'تم رفع العقد' : 'يتفعّل لاحقًا')}
+                <div className="space-y-2">
+                  <label className="p-3 rounded-xl border border-dashed border-amber-400/35 bg-[#081224] hover:border-amber-300 cursor-pointer flex items-center gap-3">
+                    <FileText className="w-5 h-5 text-[#D4AF37] shrink-0" />
+                    <div className="min-w-0 text-xs">
+                      <div className="font-semibold text-white">ملف عقد الإيجار (PDF / صورة)</div>
+                      <div className="text-slate-400 truncate">
+                        {uploadingKind === 'contract'
+                          ? 'جاري الرفع...'
+                          : contractFileName || (contractFileUrl ? 'تم رفع العقد' : 'اضغط لرفع العقد (حتى ٦٥٠ ك.ب)')}
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    type="file"
-                    accept=".pdf,image/*"
-                    className="hidden"
-                    onChange={(e) => handleFileUpload(e, 'contracts')}
-                  />
-                </label>
+                    <input
+                      type="file"
+                      accept=".pdf,image/*"
+                      className="hidden"
+                      onChange={(e) => handleFileUpload(e, 'contracts')}
+                    />
+                  </label>
+                  {contractFileUrl && (
+                    <div className="flex items-center gap-3">
+                      {contractPreview && contractPreview.startsWith('data:image') && (
+                        <img
+                          src={contractPreview}
+                          alt="عقد الإيجار"
+                          className="h-16 w-24 object-cover rounded-lg border border-slate-700"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveAttachment('contract')}
+                        className="text-xs font-semibold text-rose-300 hover:text-rose-200 cursor-pointer"
+                      >
+                        حذف العقد
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
               {uploadingNote && (
                 <p className="text-xs text-amber-200 bg-amber-500/15 border border-amber-400/30 p-2.5 rounded-lg">

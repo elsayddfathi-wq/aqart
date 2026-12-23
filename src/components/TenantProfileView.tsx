@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Calendar,
@@ -37,6 +37,7 @@ import {
   buildTenantPortalUrl,
   normalizeEgyptWhatsApp,
 } from '../utils/validation';
+import { isAttachmentRef, loadAttachment } from '../utils/attachments';
 import {
   approvePendingInvoicePayment,
   createManualInvoice,
@@ -94,6 +95,36 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
   const [renewApplyIncrease, setRenewApplyIncrease] = useState(true);
   const [renewRent, setRenewRent] = useState(tenant.monthlyRent);
   const [renewing, setRenewing] = useState(false);
+  const [idPhotoHref, setIdPhotoHref] = useState('');
+  const [contractHref, setContractHref] = useState('');
+
+  // المرفقات تُحفظ في مجموعة مستقلة ويُخزَّن في المستأجر مرجع قصير فقط،
+  // فنحوّل المرجع إلى رابط قابل للفتح عند عرض الملف.
+  useEffect(() => {
+    let cancelled = false;
+    const resolve = async () => {
+      try {
+        if (isAttachmentRef(tenant.idPhotoUrl)) {
+          const att = await loadAttachment(tenant.idPhotoUrl);
+          if (!cancelled) setIdPhotoHref(att?.dataUrl || '');
+        } else if (!cancelled) {
+          setIdPhotoHref(tenant.idPhotoUrl || '');
+        }
+        if (isAttachmentRef(tenant.contractFileUrl)) {
+          const att = await loadAttachment(tenant.contractFileUrl);
+          if (!cancelled) setContractHref(att?.dataUrl || '');
+        } else if (!cancelled) {
+          setContractHref(tenant.contractFileUrl || '');
+        }
+      } catch {
+        /* عرض المرفق اختياري */
+      }
+    };
+    void resolve();
+    return () => {
+      cancelled = true;
+    };
+  }, [tenant.idPhotoUrl, tenant.contractFileUrl]);
 
   const openRenewModal = () => {
     const today = getCairoDateParts().isoDate;
@@ -559,9 +590,9 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
           </div>
 
           <div className="no-print flex flex-wrap items-center gap-3 pt-3 border-t border-slate-800">
-            {tenant.idPhotoUrl ? (
+            {idPhotoHref ? (
               <a
-                href={tenant.idPhotoUrl}
+                href={idPhotoHref}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400/30 text-xs font-semibold text-[#F3DC93] hover:bg-[#132547]"
@@ -573,9 +604,9 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
               <span className="text-xs text-slate-400">لم تُرفع صورة بطاقة</span>
             )}
 
-            {tenant.contractFileUrl ? (
+            {contractHref ? (
               <a
-                href={tenant.contractFileUrl}
+                href={contractHref}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400/30 text-xs font-semibold text-[#F3DC93] hover:bg-[#132547]"
