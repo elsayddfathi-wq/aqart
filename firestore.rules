@@ -265,6 +265,33 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // مرفقات المستأجرين (صورة البطاقة / عقد الإيجار): مستند مستقل لكل ملف،
+    // مقروء ومكتوب للمالك فقط، وبحد أعلى صارم لحجم البيانات.
+    function isValidTenantFile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'tenantId', 'kind', 'fileName', 'mimeType',
+          'dataUrl', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'tenantId', 'kind', 'fileName', 'mimeType',
+          'dataUrl', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && isValidOwnerIdField(data)
+        && isValidString(data.tenantId, 1, 128)
+        && data.kind in ['id_photo', 'contract']
+        && isValidString(data.fileName, 0, 200)
+        && isValidString(data.mimeType, 1, 80)
+        && data.dataUrl is string
+        && data.dataUrl.size() > 20
+        && data.dataUrl.size() <= 950000
+        && data.dataUrl[0:5] == 'data:'
+        && data.sizeBytes is int
+        && data.sizeBytes >= 0
+        && data.sizeBytes <= 20000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidInvoice(data) {
       return data.keys().hasAll([
           'ownerId', 'tenantId', 'tenantName', 'unitId', 'unitLabel',
@@ -962,6 +989,19 @@ service cloud.firestore {
           )
         );
       allow delete: if false;
+    }
+
+    match /tenantFiles/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(fileId)
+        && isValidTenantFile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(fileId) && existing().ownerId == request.auth.uid;
     }
 
     match /invoices/{invoiceId} {
