@@ -120,7 +120,7 @@ function downloadDuesCsv(rows: Array<{ tenant: string; unit: string; month: stri
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `aqart-dues-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `aqarati-dues-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

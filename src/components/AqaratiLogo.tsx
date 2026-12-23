@@ -11,7 +11,6 @@ export const AqaratiLogo: React.FC<AqaratiLogoProps> = ({
   size = 'md',
   showWordmark = true,
   subtitle,
-  lang = 'ar',
 }) => {
   const iconBox =
     size === 'lg'
@@ -85,7 +84,7 @@ export const AqaratiLogo: React.FC<AqaratiLogoProps> = ({
               size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-base' : 'text-lg'
             }`}
           >
-            {lang === 'en' ? 'AQARATI' : 'عقاراتي'}
+            {'عقاراتي'}
           </div>
           {subtitle && (
             <div className="text-[11px] text-[#9EB0CC] truncate leading-tight mt-0.5">
