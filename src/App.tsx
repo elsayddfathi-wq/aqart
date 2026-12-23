@@ -1046,7 +1046,7 @@ function AuthenticatedOwnerApp() {
       <div className="min-h-screen bg-[#060D1D] flex flex-col items-center justify-center gap-4">
         <AqaratiLogo size="lg" showWordmark lang={lang} />
         <div className="text-xs font-semibold text-amber-200/80">
-          {lang === 'en' ? 'Loading عقاراتي workspace...' : 'جاري تحميل مساحة عمل عقاراتي...'}
+          {lang === 'en' ? 'Loading Aqarati workspace...' : 'جاري تحميل مساحة عمل عقاراتي...'}
         </div>
       </div>
     );
@@ -1386,13 +1386,18 @@ function AuthenticatedOwnerApp() {
               <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
               <span>{lang === 'en' ? 'AI' : 'المساعد'}</span>
             </button>
-            <PWAInstallButton variant="compact" />
+            <div className="hidden min-[430px]:inline-flex">
+              <PWAInstallButton variant="compact" />
+            </div>
             <button
               type="button"
               onClick={() => handleSwitchTab('settings')}
-              className="h-8 text-xs font-semibold text-amber-100 px-2.5 rounded-lg border border-amber-400/25 bg-[#0D1A33] truncate max-w-[96px] cursor-pointer"
+              className="h-8 text-xs font-semibold text-amber-100 px-1.5 rounded-lg border border-amber-400/25 bg-[#0D1A33] truncate max-w-[96px] cursor-pointer shrink-0"
             >
-              {ownerDisplayName}
+              <span className="hidden sm:inline">{ownerDisplayName}</span>
+              <span className="sm:hidden w-5 h-5 rounded-md bg-gradient-to-br from-[#F3DC93] to-[#D4AF37] text-[#071124] text-[11px] font-extrabold inline-flex items-center justify-center">
+                {ownerDisplayName.slice(0, 1)}
+              </span>
             </button>
           </div>
         </header>
