@@ -54,8 +54,8 @@ const MESSAGES = {
     langSwitchLabel: 'EN',
   },
   en: {
-    brandName: 'AQARATI',
-    brandTagline: 'Real Estate & Rental Management',
+    brandName: 'عقاراتي',
+    brandTagline: 'Property & Rental Management',
     dashboard: 'Dashboard',
     buildings: 'Properties',
     units: 'Units',
