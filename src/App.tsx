@@ -1046,7 +1046,7 @@ function AuthenticatedOwnerApp() {
       <div className="min-h-screen bg-[#060D1D] flex flex-col items-center justify-center gap-4">
         <AqaratiLogo size="lg" showWordmark lang={lang} />
         <div className="text-xs font-semibold text-amber-200/80">
-          {lang === 'en' ? 'Loading AQARATI workspace...' : 'جاري تحميل مساحة عمل عقاراتي...'}
+          {lang === 'en' ? 'Loading عقاراتي workspace...' : 'جاري تحميل مساحة عمل عقاراتي...'}
         </div>
       </div>
     );
