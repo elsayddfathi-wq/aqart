@@ -11,6 +11,7 @@ export const AqaratiLogo: React.FC<AqaratiLogoProps> = ({
   size = 'md',
   showWordmark = true,
   subtitle,
+  lang = 'ar',
 }) => {
   const iconBox =
     size === 'lg'
@@ -22,7 +23,7 @@ export const AqaratiLogo: React.FC<AqaratiLogoProps> = ({
   const svgSize = size === 'lg' ? 'w-7 h-7' : size === 'sm' ? 'w-5 h-5' : 'w-6 h-6';
 
   return (
-    <div className="inline-flex items-center gap-3 min-w-0">
+    <div className="inline-flex items-center gap-3 min-w-0 shrink-0">
       <div
         className={`${iconBox} shrink-0 bg-gradient-to-br from-[#F3DA8A] via-[#D4AF37] to-[#9A7417] p-[1.5px] shadow-[0_0_20px_rgba(212,175,55,0.28)]`}
       >
@@ -84,7 +85,7 @@ export const AqaratiLogo: React.FC<AqaratiLogoProps> = ({
               size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-base' : 'text-lg'
             }`}
           >
-            {'عقاراتي'}
+            {lang === 'en' ? 'Aqarati' : 'عقاراتي'}
           </div>
           {subtitle && (
             <div className="text-[11px] text-[#9EB0CC] truncate leading-tight mt-0.5">

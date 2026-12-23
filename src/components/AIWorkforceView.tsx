@@ -473,7 +473,7 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 text-xs font-bold text-[#F3DC93]">
               <Bot className="w-4 h-4 text-[#D4AF37]" />
-              <span>{lang === 'en' ? 'عقاراتي AI Executive Control Center' : 'مركز قيادة المدير التنفيذي وفريق عقاراتي AI'}</span>
+              <span>{lang === 'en' ? 'Aqarati AI Executive Control Center' : 'مركز قيادة المدير التنفيذي وفريق عقاراتي AI'}</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold font-display text-white">
               {lang === 'en'
