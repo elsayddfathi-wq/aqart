@@ -14,6 +14,11 @@ service cloud.firestore {
     match /buildings/{buildingId} { ... ownerId == request.auth.uid; }
     match /units/{unitId} { ... ownerId == request.auth.uid; }
     match /tenants/{tenantId} { ... ownerId == request.auth.uid; allow delete: if false; }
+    match /tenantFiles/{fileId} { // مرفقات المستأجر (بطاقة / عقد)
+      allow get, list, delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && incoming().ownerId == request.auth.uid && isValidTenantFile(incoming());
+      allow update: if false;
+    }
     match /invoices/{invoiceId} { ... ownerId == request.auth.uid; paidAmount <= amount; }
     match /meterReadings/{readingId} { ... ownerId == request.auth.uid; }
     match /ownerObligations/{obligationId} { ... ownerId == request.auth.uid; }
