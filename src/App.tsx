@@ -1,3 +1,4 @@
+// NOTE: هذا الملف غير مستخدم — Root.tsx بيستورد AppShell.tsx. متعدّلوش، التعديل هنا مش هيظهر في التطبيق.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
