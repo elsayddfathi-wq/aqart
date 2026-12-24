@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, Play, Sparkles, Wifi, WifiOff } from 'lucide-react';
+import { AiText } from './AiText';
 import {
   AIEmployeeConfig,
   AIEmployeeId,
@@ -250,7 +251,7 @@ export const AIWorkforceLive: React.FC<AIWorkforceLiveProps> = ({
                     {output.ok ? <CheckCircle2 className="w-3 h-3 text-emerald-400" /> : <AlertTriangle className="w-3 h-3" />}
                     <span>آخر تشغيل {output.at}</span>
                   </div>
-                  {output.text}
+                  <AiText text={output.text} />
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-slate-700 px-2.5 py-3 text-[11px] text-slate-500 text-center">

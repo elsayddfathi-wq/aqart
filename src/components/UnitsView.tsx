@@ -286,7 +286,9 @@ export const UnitsView: React.FC<UnitsViewProps> = ({
           <p className="text-sm font-medium text-slate-300">
             {buildings.length === 0
               ? 'أضف عمارة أولاً لتتمكن من إضافة الوحدات التابعة لها.'
-              : 'لا توجد وحدات مطابقة للفلاتر المحددة.'}
+              : units.length === 0
+                ? 'لا توجد وحدات بعد. اضغط «إضافة وحدة» لتسجيل أول وحدة في عمارتك.'
+                : 'لا توجد وحدات مطابقة للفلاتر المحددة.'}
           </p>
         </div>
       ) : (

@@ -508,7 +508,11 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
         activeList.length === 0 ? (
           <div className="aq-card rounded-2xl p-10 text-center space-y-2">
             <Users className="w-10 h-10 text-amber-300/40 mx-auto" />
-            <p className="text-sm font-medium text-slate-300">لا يوجد مستأجرون حاليون مطابقون للبحث.</p>
+            <p className="text-sm font-medium text-slate-300">
+              {tenants.length === 0
+                ? 'لا يوجد مستأجرون بعد. اضغط «إضافة مستأجر» لتسجيل أول مستأجر على وحدة.'
+                : 'لا يوجد مستأجرون حاليون مطابقون للبحث.'}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

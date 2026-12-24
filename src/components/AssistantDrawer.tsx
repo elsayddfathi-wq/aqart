@@ -16,6 +16,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { AiText } from './AiText';
 import {
   AIEmployeeConfig,
   AIExecutionLog,
@@ -593,7 +594,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
                     : 'bg-[#0F1E38] border border-amber-400/20 text-slate-100 rounded-tl-xs'
                 }`}
               >
-                {m.text}
+                <AiText text={m.text} />
               </div>
 
               {m.tools && m.tools.length > 0 && (
