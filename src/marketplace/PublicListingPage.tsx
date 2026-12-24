@@ -206,7 +206,7 @@ export const PublicListingPage: React.FC<{ token: string }> = ({ token }) => {
               <h1 className="text-[22px] font-extrabold leading-8 text-slate-50">{listing.title}</h1>
               <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-slate-400">
                 <MapPin className="h-4 w-4 text-amber-400/80" />
-                {[listing.district, listing.city, listing.governorate].filter(Boolean).join('، ')}
+                {[...new Set([listing.district, listing.city, listing.governorate].filter(Boolean))].join('، ')}
               </p>
             </div>
             <div className="shrink-0 text-left">

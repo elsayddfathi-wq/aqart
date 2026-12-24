@@ -124,7 +124,9 @@ export async function publishListing(
     timezone: DEFAULT_LOCALE.timezone,
     phoneFormat: DEFAULT_LOCALE.phoneFormat,
     governorate: clampText(draft.governorate, 40),
-    city: clampText(draft.district, 60),
+    // The post form collects one area field; writing it into city too made the
+    // public page print the district twice.
+    city: '',
     district: clampText(draft.district, 60),
     addressLine: '',
     createdAt: serverTimestamp(),
