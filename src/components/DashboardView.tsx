@@ -677,52 +677,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {buildings.length === 0 && (
-        <section className="aq-card rounded-2xl p-5 border border-amber-400/35 space-y-3.5">
+      {tenants.length === 0 && (
+        <section className="aq-card rounded-2xl p-4 sm:p-5 border border-amber-400/35 space-y-3">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#D4AF37]" />
             <h2 className="text-sm font-bold text-[#F3DC93]">
               {lang === 'en' ? 'Start here' : 'ابدأ من هنا'}
             </h2>
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            {lang === 'en'
-              ? 'Your account is empty, so every number below is zero. Three steps and it fills with real data:'
-              : 'حسابك فاضي لسه، عشان كده كل الأرقام اللي تحت أصفار. تلات خطوات ويبقى فيه بيانات حقيقية:'}
-          </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              onClick={() => onNavigateTab('buildings')}
-              className="h-11 px-3 rounded-xl aq-btn-gold text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Building2 className="w-4 h-4" />
-              <span>{lang === 'en' ? '1. Add your first building' : '١. أضف عمارتك الأولى'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('units')}
-              className="h-11 px-3 rounded-xl border border-amber-400/35 bg-[#081224]/85 text-[#F3DC93] hover:bg-[#14274A] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <DoorOpen className="w-4 h-4" />
-              <span>{lang === 'en' ? '2. Register its units' : '٢. سجّل وحدات العمارة'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('tenants')}
-              className="h-11 px-3 rounded-xl border border-amber-400/35 bg-[#081224]/85 text-[#F3DC93] hover:bg-[#14274A] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Users className="w-4 h-4" />
-              <span>{lang === 'en' ? '3. Add the first tenant' : '٣. أضف أول مستأجر'}</span>
-            </button>
+            {[
+              {
+                done: buildings.length > 0,
+                label: lang === 'en' ? '1. Your first building' : '١. عمارتك الأولى',
+                tab: 'buildings' as AppTab,
+                Icon: Building2,
+              },
+              {
+                done: units.length > 0,
+                label: lang === 'en' ? '2. The building units' : '٢. وحدات العمارة',
+                tab: 'units' as AppTab,
+                Icon: DoorOpen,
+              },
+              {
+                done: tenants.length > 0,
+                label: lang === 'en' ? '3. The first tenant' : '٣. أول مستأجر',
+                tab: 'tenants' as AppTab,
+                Icon: Users,
+              },
+            ].map((step, index, all) => {
+              const isNext = !step.done && all.slice(0, index).every((x) => x.done);
+              return (
+                <button
+                  key={step.tab}
+                  type="button"
+                  onClick={() => onNavigateTab(step.tab)}
+                  className={`h-11 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${
+                    step.done
+                      ? 'border border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                      : isNext
+                        ? 'aq-btn-gold'
+                        : 'border border-amber-400/25 bg-[#081224]/85 text-[#F3DC93] hover:bg-[#14274A]'
+                  }`}
+                >
+                  {step.done ? <Check className="w-4 h-4" /> : <step.Icon className="w-4 h-4" />}
+                  <span>{step.label}</span>
+                </button>
+              );
+            })}
           </div>
           <p className="text-[11px] text-slate-500">
             {lang === 'en'
-              ? 'This block disappears as soon as you add a building.'
-              : 'الشريط ده بيختفي أول ما تضيف عمارة.'}
+              ? 'This strip disappears once the first tenant is in.'
+              : 'الشريط ده بيختفي أول ما تضيف أول مستأجر.'}
           </p>
         </section>
       )}
+
       {/* 1. Panoramic Cairo & Giza Nile Hero Banner */}
       <section className="relative rounded-3xl overflow-hidden border border-amber-400/35 bg-[#0A162D] shadow-2xl">
         {/* Custom SVG Cairo / Giza Pyramids / Nile Golden Sunset Backdrop */}
