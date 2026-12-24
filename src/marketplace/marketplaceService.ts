@@ -403,15 +403,13 @@ export async function inviteMember(params: {
 
 export async function fetchMyInvites(email: string): Promise<OrgInvite[]> {
   if (!email) return [];
+  // Single equality filter only: a second equality would need a composite index.
   const snap = await getDocs(
-    query(
-      collection(db, INVITES),
-      where('email', '==', email.toLowerCase()),
-      where('status', '==', 'pending'),
-      limit(10),
-    ),
+    query(collection(db, INVITES), where('email', '==', email.toLowerCase()), limit(10)),
   );
-  return snap.docs.map((d) => d.data() as OrgInvite);
+  return snap.docs
+    .map((d) => d.data() as OrgInvite)
+    .filter((invite) => invite.status === 'pending');
 }
 
 export async function claimInvite(

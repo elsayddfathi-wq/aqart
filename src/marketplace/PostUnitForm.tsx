@@ -12,7 +12,7 @@ import { ListingKind, ListingPurpose, Org, PublicListing, PublisherKind } from '
 import { Field, compressImage, inputClass, primaryButton } from './ui';
 
 const MAX_PHOTO_BYTES = 190000;
-const MAX_PHOTOS = 4;
+const MAX_PHOTOS = 3;
 
 export const PostUnitForm: React.FC<{
   user: { uid: string; name: string; email: string };
