@@ -7,6 +7,7 @@ import {
   Copy,
   CreditCard,
   Download,
+  ExternalLink,
   HardDriveDownload,
   LogOut,
   RefreshCw,
@@ -19,7 +20,6 @@ import {
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth, formatArabicFirestoreError } from '../firebase';
-import { FIRESTORE_RULES_SOURCE } from '../rulesText';
 import {
   buildDefaultOwnerSettings,
   DEFAULT_ARABIC_REMINDER_TEMPLATE,
@@ -440,8 +440,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                رقم الهاتف
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-300 mb-1.5">
+                <span>رقم الهاتف</span>
+                {!form.phone.trim() && (
+                  <span className="text-[10px] font-bold text-amber-300/90 border border-amber-400/35 rounded-md px-1.5 py-0.5">
+                    غير محدد
+                  </span>
+                )}
               </label>
               <input
                 type="tel"
@@ -1115,13 +1120,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
 
         <div className="pt-2 space-y-2">
-          <div className="text-xs font-bold text-slate-300">قواعد أمان Firestore (firestore.rules)</div>
-          <pre
-            dir="ltr"
-            className="text-[11px] font-mono bg-[#040915] border border-slate-800 text-slate-200 p-4 rounded-xl overflow-x-auto max-h-80 leading-relaxed"
+          <div className="text-xs font-bold text-slate-300">قواعد أمان Firestore</div>
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            النسخة الرسمية والمنشورة فعلياً على قاعدة البيانات هي الموجودة في ملف
+            <span dir="ltr" className="font-mono"> firestore.rules </span>
+            داخل المستودع. مش بنعرض نسخة مختصرة هنا عشان ما حدش يقرأ نص قديم ويحسبه الضمان الحالي.
+          </p>
+          <a
+            href="https://github.com/elsayddfathi-wq/aqart/blob/main/firestore.rules"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-amber-400/35 bg-[#081224]/85 text-[#F3DC93] hover:bg-[#14274A] text-xs font-bold"
           >
-            {FIRESTORE_RULES_SOURCE}
-          </pre>
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>فتح القواعد المنشورة</span>
+          </a>
         </div>
       </section>
 

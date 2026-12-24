@@ -549,7 +549,8 @@ export const MarketingView: React.FC<MarketingViewProps> = ({
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="flex-1 h-10 px-2.5 rounded-xl aq-input text-xs"
+                aria-label="ترتيب العروض"
+                className="flex-1 min-w-[10.5rem] h-10 px-2.5 rounded-xl aq-input text-xs"
               >
                 <option value="newest">الأحدث تحديثاً</option>
                 <option value="price_asc">السعر: الأقل أولاً</option>

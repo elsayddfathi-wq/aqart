@@ -299,8 +299,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             dir="ltr"
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
+            aria-label="اختيار الشهر"
             className="aq-input h-10 px-3 rounded-xl text-xs font-mono"
           />
+          <span className="text-xs font-bold text-[#F3DC93] whitespace-nowrap">
+            {formatCairoMonthYear(selectedMonth)}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">

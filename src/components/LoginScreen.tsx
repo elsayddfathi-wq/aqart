@@ -4,11 +4,8 @@ import {
   CheckCircle2,
   Globe,
   KeyRound,
-  ShieldCheck,
-  X,
 } from 'lucide-react';
 import { auth } from '../firebase';
-import { FIRESTORE_RULES_SOURCE } from '../rulesText';
 import { useI18n } from '../utils/i18n';
 import { AqaratiLogo } from './AqaratiLogo';
 import { PWAInstallButton } from './PWAControls';
@@ -18,7 +15,6 @@ export const LoginScreen: React.FC = () => {
   const { lang, toggleLang, t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [showRules, setShowRules] = useState(false);
 
   const mapAuthError = (err: unknown): string => {
     const code = ((err as { code?: string })?.code || '').toLowerCase();
@@ -75,14 +71,6 @@ export const LoginScreen: React.FC = () => {
               <span>{t('langSwitchLabel')}</span>
             </button>
             <PWAInstallButton variant="compact" />
-            <button
-              type="button"
-              onClick={() => setShowRules(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 hover:text-amber-200 hover:bg-[#101F3A] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
-              <span>{lang === 'en' ? 'Security Rules' : 'قواعد العزل الأمني'}</span>
-            </button>
           </div>
         </div>
 
@@ -171,33 +159,6 @@ export const LoginScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Rules Viewer Modal */}
-      {showRules && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-3xl max-h-[85vh] aq-card rounded-2xl flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-amber-400/20">
-              <h3 className="text-base font-bold text-slate-100">
-                قواعد أمان Firestore للعزل التام بين الملاك
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowRules(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 overflow-y-auto">
-              <pre
-                dir="ltr"
-                className="text-xs font-mono bg-[#040915] border border-slate-800 text-slate-100 p-4 rounded-xl overflow-x-auto leading-relaxed"
-              >
-                {FIRESTORE_RULES_SOURCE}
-              </pre>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

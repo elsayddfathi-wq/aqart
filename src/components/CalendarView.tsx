@@ -245,8 +245,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             dir="ltr"
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
+            aria-label="اختيار الشهر"
             className="aq-input h-10 px-3 rounded-xl text-xs font-mono text-left"
           />
+          <span className="text-xs font-bold text-[#F3DC93] whitespace-nowrap">
+            {formatCairoMonthYear(selectedMonth)}
+          </span>
 
           <div className="flex items-center gap-1 p-1 bg-[#081224] border border-slate-800 rounded-xl">
             {(
