@@ -1614,7 +1614,13 @@ service cloud.firestore {
           (
             incoming().role == 'owner'
             && incoming().inviteCode == ''
-            && incoming().orgId == 'org_' + request.auth.uid
+            && (
+              incoming().orgId == 'org_' + request.auth.uid
+              || (
+                exists(/databases/$(database)/documents/orgs/$(incoming().orgId))
+                && get(/databases/$(database)/documents/orgs/$(incoming().orgId)).data.ownerId == request.auth.uid
+              )
+            )
           )
           || (
             incoming().inviteCode is string
