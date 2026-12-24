@@ -207,7 +207,9 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
   }, [user.uid]);
 
   useEffect(() => {
-    ensurePersonalOrg(user.uid, displayName).catch(() => undefined);
+    ensurePersonalOrg(user.uid, displayName)
+      .then(() => loadOrgs())
+      .catch(() => undefined);
     reload();
     loadOrgs();
   }, [user.uid, displayName, reload, loadOrgs]);
