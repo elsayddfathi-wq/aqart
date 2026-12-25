@@ -25,6 +25,7 @@ import { formatCairoMonthYear, formatEGP } from '../utils/cairoTime';
 import { compressImageToBase64 } from '../utils/validation';
 import { submitPortalMaintenanceRequest } from '../services/firestoreService';
 import { AqaratiLogo } from './AqaratiLogo';
+import { sanitizeOwnerName } from '../utils/ownerIdentity';
 
 interface TenantPortalPageProps {
   portalToken: string;
@@ -61,7 +62,7 @@ export const TenantPortalPage: React.FC<TenantPortalPageProps> = ({ portalToken 
         markFirestoreConnected();
         if (!active) return;
         if (!snap.exists()) {
-          setErrorMsg('عذراً، رابط بوابة المستأجر غير صالح أو منتهي.');
+          setErrorMsg('الرابط غير صحيح أو منتهي');
         } else {
           setPortal(snap.data() as TenantPortal);
         }
@@ -69,9 +70,9 @@ export const TenantPortalPage: React.FC<TenantPortalPageProps> = ({ portalToken 
         if (!active) return;
         if (isTransientFirestoreConnectivityError(err)) {
           reportFirestoreNetworkError(err);
-          setErrorMsg(formatArabicFirestoreError(err));
+          setErrorMsg('تعذر تحميل بيانات البوابة مؤقتاً. تحقق من الاتصال ثم أعد المحاولة.');
         } else {
-          setErrorMsg('تعذر تحميل بيانات البوابة حالياً. يرجى المحاولة مرة أخرى.');
+          setErrorMsg('الرابط غير صحيح أو منتهي');
         }
       } finally {
         if (active) setLoading(false);
@@ -158,15 +159,20 @@ export const TenantPortalPage: React.FC<TenantPortalPageProps> = ({ portalToken 
           <div className="flex justify-center">
             <AqaratiLogo size="md" showWordmark={false} />
           </div>
-          <h1 className="text-lg font-bold text-[#F3DC93]">بوابة المستأجر — عقاراتي</h1>
-          <p className="text-sm text-rose-300 leading-relaxed">{errorMsg || 'الرابط غير متاح'}</p>
+          <h1 className="text-lg font-bold font-display text-[#F3DC93]">الرابط غير صحيح أو منتهي</h1>
+          <p className="text-sm text-rose-300 leading-relaxed">
+            {errorMsg || 'الرابط غير صحيح أو منتهي'}
+          </p>
+          <p className="text-[13px] text-slate-300 leading-relaxed">
+            تواصل مع المالك عبر واتساب أو الهاتف ليشارك معك رابط بوابة محدّثاً.
+          </p>
           <button
             type="button"
             onClick={async () => {
               await checkFirestoreConnectionNow(true);
               setRetryCount((c) => c + 1);
             }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl aq-btn-gold px-5 py-2.5 text-sm cursor-pointer"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl aq-btn-gold px-5 py-2.5 text-sm cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
             <span>إعادة المحاولة</span>
@@ -188,8 +194,8 @@ export const TenantPortalPage: React.FC<TenantPortalPageProps> = ({ portalToken 
                 <h1 className="text-lg sm:text-xl font-bold font-display text-[#F3DC93]">
                   أهلاً أ/ {portal.tenantName}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                  {portal.unitLabel} · المالك: {portal.ownerName}
+                <p className="text-[13px] sm:text-sm text-slate-300 mt-0.5">
+                  {portal.unitLabel} · المالك: {sanitizeOwnerName(portal.ownerName, 'المالك')}
                 </p>
               </div>
             </div>

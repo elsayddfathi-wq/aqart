@@ -448,30 +448,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       <section className="aq-card rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
+            <span className="aq-section-index">04</span>
             <TrendingUp className="w-4 h-4 text-[#D4AF37]" />
             <h2 className="text-sm font-bold text-[#F3DC93]">
-              توقعات الدخل للـ ٦ شهور القادمة (شاملة الزيادة السنوية المجدولة)
+              توقعات الدخل للـ 6 شهور القادمة (شاملة الزيادة السنوية المجدولة)
             </h2>
           </div>
           <span className="text-xs text-slate-400">بتوقيت القاهرة</span>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 items-end h-40 pt-3 border-t border-slate-800/80">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end min-h-[11rem] pt-3 border-t border-slate-800/80">
           {forecastRows.map((row) => {
             const pct = Math.min(100, Math.round((row.projectedIncome / maxForecastIncome) * 100));
             return (
               <div key={row.monthKey} className="flex flex-col items-center h-full justify-end gap-2">
-                <div className="w-8 sm:w-10 flex-1 flex items-end justify-center">
+                <div className="w-8 sm:w-10 h-28 flex items-end justify-center">
                   <div
                     style={{ height: `${Math.max(12, pct)}%` }}
                     className="w-full rounded-t-lg bg-gradient-to-t from-[#9E7818] via-[#D4AF37] to-[#F5E096]"
                   />
                 </div>
-                <div className="text-center">
-                  <div className="text-[11px] font-bold text-white tabular-nums">
-                    {Math.round(row.projectedIncome / 1000)} ألف
+                <div className="text-center space-y-0.5">
+                  <div className="text-xs font-bold text-white font-mono tabular-nums whitespace-nowrap">
+                    {formatMoney(row.projectedIncome)}
                   </div>
-                  <div className="text-[10px] text-slate-400 truncate max-w-[70px]">
+                  <div className="text-[12px] text-slate-300 leading-tight whitespace-nowrap">
                     {row.label}
                   </div>
                 </div>

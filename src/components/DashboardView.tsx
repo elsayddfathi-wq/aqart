@@ -18,7 +18,6 @@ import {
   FileWarning,
   Link2,
   MapPin,
-  Megaphone,
   MessageCircle,
   Plus,
   Search,
@@ -61,20 +60,16 @@ import {
 import { useI18n } from '../utils/i18n';
 import {
   buildPublicPaymentUrl,
-  isSafeImageSrc,
   normalizeEgyptWhatsApp,
 } from '../utils/validation';
+import { sanitizeOwnerName } from '../utils/ownerIdentity';
 import {
   approvePendingInvoicePayment,
   ensureCurrentMonthInvoices,
   markInvoicePaidManually,
   rejectPendingPaymentLink,
 } from '../services/firestoreService';
-import { showCairoNotification } from '../utils/pwa';
 import { PaymentModal } from './PaymentModal';
-import maadiBuildingImg from '../assets/images/aqarati_cairo_architecture_1796148920154.jpg';
-import nasrCityTowerImg from '../assets/images/building_nasr_city_tower_1796148919392.jpg';
-import zamalekClassicImg from '../assets/images/building_zamalek_classic_1796148920734.jpg';
 
 interface DashboardViewProps {
   ownerId: string;
@@ -158,7 +153,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [copiedInvId, setCopiedInvId] = useState('');
   const [showBatchWhatsApp, setShowBatchWhatsApp] = useState(false);
   const [sentBatchIds, setSentBatchIds] = useState<Record<string, boolean>>({});
-  const [carouselIdx, setCarouselIdx] = useState(0);
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState<number | null>(null);
 
   // Persistent owner tasks in localStorage (isolated per ownerId)
@@ -268,56 +262,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return [...dueObs, ...dueTasks].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   }, [obligations, periodicTasks, isoDate, lang]);
 
-  // Featured Carousel Slides (Real Marketing Listings prioritized, then Buildings)
-  const featuredSlides = useMemo(() => {
-    const defaultPhotos = [maadiBuildingImg, nasrCityTowerImg, zamalekClassicImg];
-    const fromListings = [...marketingListings]
-      .sort((a, b) => Number(b.featured) - Number(a.featured))
-      .slice(0, 6)
-      .map((item, idx) => ({
-        id: `ml_${item.id}`,
-        title: item.title,
-        subtitle: `${item.governorate}${item.district ? ` · ${item.district}` : ''} · ${
-          item.purpose === 'sale'
-            ? lang === 'en'
-              ? 'For Sale'
-              : 'للبيع'
-            : lang === 'en'
-              ? 'For Rent'
-              : 'للإيجار'
-        }`,
-        metric: formatEGP(item.price),
-        image:
-          item.imageUrl && isSafeImageSrc(item.imageUrl)
-            ? item.imageUrl
-            : defaultPhotos[idx % defaultPhotos.length],
-        targetTab: 'marketing' as AppTab,
-      }));
-
-    if (fromListings.length > 0) return fromListings;
-
-    return buildings.slice(0, 6).map((b, idx) => {
-      const bUnits = units.filter((u) => u.buildingId === b.id);
-      const bOcc = bUnits.filter((u) => u.status === 'occupied').length;
-      return {
-        id: `bld_${b.id}`,
-        title: b.name,
-        subtitle: b.address || (lang === 'en' ? 'Managed Property' : 'عمارة مملوكة'),
-        metric:
-          lang === 'en'
-            ? `${bOcc}/${bUnits.length} Occupied`
-            : `${bOcc}/${bUnits.length} وحدة مؤجرة`,
-        image:
-          b.imageUrl && isSafeImageSrc(b.imageUrl)
-            ? b.imageUrl
-            : defaultPhotos[idx % defaultPhotos.length],
-        targetTab: 'buildings' as AppTab,
-      };
+  // Unique overdue tenant count and total remaining for the hero sentence
+  const overdueSummary = useMemo(() => {
+    const tenantIds = new Set<string>();
+    let total = 0;
+    lateInvoices.forEach((inv) => {
+      tenantIds.add(inv.tenantId);
+      total += Math.max(0, inv.amount - inv.paidAmount);
     });
-  }, [marketingListings, buildings, units, lang]);
-
-  const activeSlide =
-    featuredSlides.length > 0 ? featuredSlides[carouselIdx % featuredSlides.length] : null;
+    return { count: tenantIds.size, total: Math.round(total) };
+  }, [lateInvoices]);
 
   // 6-Month Collection Performance Series (Real Invoices)
   const sixMonthSeries = useMemo(() => {
@@ -583,19 +537,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const handleTestNotification = async () => {
-    const ok = await showCairoNotification(
-      'تذكير تحصيل الإيجار — عقاراتي',
-      `لديك ${lateInvoices.length} مستحقات متأخرة و ${pendingReviewInvoices.length} إيصالات قيد المراجعة.`
-    );
-    setToastMsg(
-      ok
-        ? 'تم إرسال إشعار تنبيه فوري عبر المتصفح.'
-        : 'يرجى تفعيل إذن الإشعارات أولاً من صفحة الإعدادات.'
-    );
-    setTimeout(() => setToastMsg(''), 4000);
-  };
-
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newTaskTitle.trim();
@@ -619,7 +560,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     saveTasks(tasks.filter((tk) => tk.id !== id));
   };
 
-  const ownerDisplayName = settings?.name || (lang === 'en' ? 'Owner' : 'المالك');
+  const ownerDisplayName = sanitizeOwnerName(settings?.name, 'المالك');
 
   // SVG Chart Path Coordinates for 6-Month Collection Area Chart
   const chartCoords = useMemo(() => {
@@ -661,475 +602,278 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     });
   }, [statusDonut]);
 
-  const quickAccessItems: Array<{
-    id: AppTab;
+  const coreTasks: Array<{
+    id: string;
     label: string;
+    hint: string;
     Icon: React.ComponentType<{ className?: string }>;
-    accent?: boolean;
+    onClick: () => void;
   }> = [
-    { id: 'buildings', label: t('buildings'), Icon: Building2, accent: true },
-    { id: 'tenants', label: t('tenants'), Icon: Users },
-    { id: 'ledger', label: t('ledger'), Icon: Table2 },
-    { id: 'calendar', label: t('calendar'), Icon: CalendarDays },
-    { id: 'reports', label: t('reports'), Icon: BarChart3 },
-    { id: 'marketing', label: t('marketing'), Icon: Megaphone },
+    {
+      id: 'add_unit',
+      label: 'إضافة وحدة',
+      hint: 'شقة أو محل أو مكتب',
+      Icon: DoorOpen,
+      onClick: () => onNavigateTab('units'),
+    },
+    {
+      id: 'record_payment',
+      label: 'تسجيل دفعة إيجار',
+      hint: 'من دفتر التحصيل',
+      Icon: Wallet,
+      onClick: () => onNavigateTab('ledger'),
+    },
+    {
+      id: 'send_reminder',
+      label: 'إرسال تذكير',
+      hint: overdueSummary.count > 0 ? `${overdueSummary.count} متأخر` : 'واتساب سريع',
+      Icon: MessageCircle,
+      onClick: () => {
+        if (lateInvoices.length > 0) setShowBatchWhatsApp(true);
+        else onNavigateTab('tenants');
+      },
+    },
+    {
+      id: 'export_report',
+      label: 'تصدير التقرير الشهري',
+      hint: 'Excel أو طباعة',
+      Icon: BarChart3,
+      onClick: () => onNavigateTab('reports'),
+    },
   ];
+
+  const heroSentence =
+    overdueSummary.count === 1
+      ? `عليك ${formatEGP(overdueSummary.total)} من مستأجر واحد`
+      : overdueSummary.count > 1
+        ? `عليك ${formatEGP(overdueSummary.total)} من ${overdueSummary.count} مستأجرين`
+        : stats.remaining > 0
+          ? `المتبقي للتحصيل هذا الشهر ${formatEGP(stats.remaining)}`
+          : monthInvoices.length > 0
+            ? `كل إيجارات ${formatCairoMonthYear(selectedMonthKey)} محصّلة بالكامل`
+            : `أهلاً يا ${ownerDisplayName} — جاهز لمتابعة عقاراتك`;
+
+  const occupancyPct = units.length > 0 ? Math.round((stats.occupiedCount / units.length) * 100) : 0;
 
   return (
     <div className="space-y-5">
+      {/* Guided First-Time Path (Zero-Buildings / No Tenants Yet) */}
       {tenants.length === 0 && (
-        <section className="aq-card rounded-2xl p-4 sm:p-5 border border-amber-400/35 space-y-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#D4AF37]" />
-            <h2 className="text-sm font-bold text-[#F3DC93]">
-              {lang === 'en' ? 'Start here' : 'ابدأ من هنا'}
-            </h2>
+        <section className="aq-card rounded-2xl p-5 space-y-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="aq-section-index">00</span>
+            <h2 className="text-sm font-bold text-[#F3DC93]">ابدأ من هنا في 3 خطوات</h2>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {[
               {
+                num: '1',
                 done: buildings.length > 0,
-                label: lang === 'en' ? '1. Your first building' : '١. عمارتك الأولى',
+                label: 'عمارتك الأولى',
                 tab: 'buildings' as AppTab,
                 Icon: Building2,
               },
               {
+                num: '2',
                 done: units.length > 0,
-                label: lang === 'en' ? '2. The building units' : '٢. وحدات العمارة',
+                label: 'وحدات العمارة',
                 tab: 'units' as AppTab,
                 Icon: DoorOpen,
               },
               {
+                num: '3',
                 done: tenants.length > 0,
-                label: lang === 'en' ? '3. The first tenant' : '٣. أول مستأجر',
+                label: 'أول مستأجر',
                 tab: 'tenants' as AppTab,
                 Icon: Users,
               },
-            ].map((step, index, all) => {
-              const isNext = !step.done && all.slice(0, index).every((x) => x.done);
-              return (
-                <button
-                  key={step.tab}
-                  type="button"
-                  onClick={() => onNavigateTab(step.tab)}
-                  className={`h-11 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${
-                    step.done
-                      ? 'border border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
-                      : isNext
-                        ? 'aq-btn-gold'
-                        : 'border border-amber-400/25 bg-[#081224]/85 text-[#F3DC93] hover:bg-[#14274A]'
-                  }`}
-                >
-                  {step.done ? <Check className="w-4 h-4" /> : <step.Icon className="w-4 h-4" />}
-                  <span>{step.label}</span>
-                </button>
-              );
-            })}
+            ].map((step) => (
+              <button
+                key={step.tab}
+                type="button"
+                onClick={() => onNavigateTab(step.tab)}
+                className={`min-h-[44px] px-3.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer border transition-colors ${
+                  step.done
+                    ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+                    : 'border-[rgba(212,175,55,0.3)] bg-[#081224]/90 text-[#F3DC93] hover:border-[#D4AF37]/60'
+                }`}
+              >
+                {step.done ? <Check className="w-4 h-4 shrink-0" /> : <step.Icon className="w-4 h-4 shrink-0" />}
+                <span className="font-mono">{step.num}.</span>
+                <span>{step.label}</span>
+              </button>
+            ))}
           </div>
-          <p className="text-[11px] text-slate-500">
-            {lang === 'en'
-              ? 'This strip disappears once the first tenant is in.'
-              : 'الشريط ده بيختفي أول ما تضيف أول مستأجر.'}
+          <p className="text-[13px] text-slate-400">
+            يختفي هذا الدليل تلقائياً بمجرد تسكين أول مستأجر.
           </p>
         </section>
       )}
 
-      {/* 1. Panoramic Cairo & Giza Nile Hero Banner */}
-      <section className="relative rounded-3xl overflow-hidden border border-amber-400/35 bg-[#0A162D] shadow-2xl">
-        {/* Custom SVG Cairo / Giza Pyramids / Nile Golden Sunset Backdrop */}
-        <svg
-          viewBox="0 0 1200 220"
-          className="absolute inset-0 w-full h-full object-cover opacity-55 pointer-events-none"
-          preserveAspectRatio="xMidYMid slice"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="skyHero" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#071124" />
-              <stop offset="55%" stopColor="#12274D" />
-              <stop offset="100%" stopColor="#1D335B" />
-            </linearGradient>
-            <radialGradient id="sunGlow" cx="68%" cy="42%" r="36%">
-              <stop offset="0%" stopColor="#F8E29B" stopOpacity="0.6" />
-              <stop offset="45%" stopColor="#D4AF37" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#081124" stopOpacity="0" />
-            </radialGradient>
-            <linearGradient id="nileGlow" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#1B3663" stopOpacity="0.7" />
-              <stop offset="100%" stopColor="#060D1D" stopOpacity="0.98" />
-            </linearGradient>
-          </defs>
-          <rect width="1200" height="220" fill="url(#skyHero)" />
-          <rect width="1200" height="220" fill="url(#sunGlow)" />
-          {/* Giza Pyramids */}
-          <polygon points="560,152 665,58 770,152" fill="#0B162C" stroke="#D4AF37" strokeOpacity="0.35" strokeWidth="1.2" />
-          <polygon points="665,58 770,152 708,152" fill="#132648" />
-          <polygon points="455,152 535,84 615,152" fill="#0E1D39" stroke="#D4AF37" strokeOpacity="0.28" strokeWidth="1" />
-          <polygon points="735,152 795,102 855,152" fill="#0E1D39" stroke="#D4AF37" strokeOpacity="0.25" strokeWidth="1" />
-          {/* Modern Cairo Towers Silhouette */}
-          <g fill="#0A152B" stroke="#D4AF37" strokeOpacity="0.22" strokeWidth="1">
-            <rect x="885" y="72" width="38" height="80" rx="2" />
-            <rect x="932" y="54" width="44" height="98" rx="2" />
-            <rect x="985" y="84" width="36" height="68" rx="2" />
-            <rect x="1030" y="65" width="48" height="87" rx="2" />
-            <rect x="1088" y="92" width="42" height="60" rx="2" />
-          </g>
-          {/* Nile Water & Sailboat */}
-          <rect x="0" y="152" width="1200" height="68" fill="url(#nileGlow)" />
-          <path d="M580 166 Q690 160 800 168 Q900 175 1020 166" stroke="#F3DC93" strokeOpacity="0.38" strokeWidth="1.5" fill="none" />
-          <path d="M620 184 Q740 178 860 186" stroke="#D4AF37" strokeOpacity="0.25" strokeWidth="1.2" fill="none" />
-          <polygon points="775,152 790,118 806,152" fill="#F3DC93" fillOpacity="0.7" />
-        </svg>
-
-        <div className="relative z-10 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold text-[#F3DC93] bg-[#081224]/80 border border-amber-400/30 px-3 py-1 rounded-full">
-              <CalendarDays className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>{formatCairoNowClock()}</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-white tracking-tight">
-              {t('welcomePrefix')} {ownerDisplayName}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">{t('heroSubtitle')}</p>
+      {/* 01. Single-Sentence Hero + One Gold Action */}
+      <section className="aq-card-gold rounded-3xl p-5 sm:p-7 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#F3DC93]">
+            <span className="aq-section-index">01</span>
+            <CalendarDays className="w-4 h-4 text-[#D4AF37]" />
+            <span>{formatCairoNowClock()}</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Month Switcher */}
-            <div className="inline-flex items-center gap-1 rounded-xl border border-amber-400/30 bg-[#081224]/90 px-2 h-10">
-              <button
-                type="button"
-                onClick={() => setSelectedMonthKey(getCairoOffsetMonthKey(selectedMonthKey, -1))}
-                aria-label="Previous month"
-                className="p-1.5 rounded-lg text-amber-200 hover:bg-[#14274A] cursor-pointer"
-              >
-                {isRtl ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedMonthKey(currentMonthKey)}
-                className="px-2 text-xs font-bold text-[#F3DC93] whitespace-nowrap cursor-pointer"
-              >
-                {formatCairoMonthYear(selectedMonthKey)}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedMonthKey(getCairoOffsetMonthKey(selectedMonthKey, 1))}
-                aria-label="Next month"
-                className="p-1.5 rounded-lg text-amber-200 hover:bg-[#14274A] cursor-pointer"
-              >
-                {isRtl ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-              </button>
-            </div>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-amber-400/30 bg-[#081224]/90 px-2 h-11">
+            <button
+              type="button"
+              onClick={() => setSelectedMonthKey(getCairoOffsetMonthKey(selectedMonthKey, -1))}
+              aria-label="الشهر السابق"
+              className="w-9 h-9 rounded-lg text-amber-200 hover:bg-[#14274A] flex items-center justify-center cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedMonthKey(currentMonthKey)}
+              className="px-2.5 text-xs sm:text-sm font-bold text-[#F3DC93] whitespace-nowrap cursor-pointer"
+            >
+              {formatCairoMonthYear(selectedMonthKey)}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedMonthKey(getCairoOffsetMonthKey(selectedMonthKey, 1))}
+              aria-label="الشهر التالي"
+              className="w-9 h-9 rounded-lg text-amber-200 hover:bg-[#14274A] flex items-center justify-center cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
 
-            {lateInvoices.length > 0 && (
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+          <div className="space-y-1.5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-white leading-snug tabular-nums">
+              {heroSentence}
+            </h1>
+            <p className="text-[13px] sm:text-sm text-slate-300">
+              {formatCairoMonthYear(selectedMonthKey)} · {ownerDisplayName}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {lateInvoices.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setShowBatchWhatsApp(true)}
-                className="h-10 px-3.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow"
+                className="min-h-[44px] h-12 px-6 rounded-xl aq-btn-gold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <MessageCircle className="w-4 h-4" />
-                <span>
-                  {lang === 'en'
-                    ? `WhatsApp Overdue (${lateInvoices.length})`
-                    : `واتساب للمتأخرين (${lateInvoices.length})`}
-                </span>
+                <span>ابعت تذكير</span>
+              </button>
+            ) : buildings.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('buildings')}
+                className="min-h-[44px] h-12 px-6 rounded-xl aq-btn-gold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>أضف أول عمارة</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGenerateMonthInvoices}
+                disabled={busyAction === 'generate'}
+                className="min-h-[44px] h-12 px-6 rounded-xl aq-btn-gold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{busyAction === 'generate' ? 'جاري الإصدار...' : 'إصدار فواتير الشهر'}</span>
               </button>
             )}
 
             <button
               type="button"
-              onClick={handleGenerateMonthInvoices}
-              disabled={busyAction === 'generate'}
-              className="h-10 px-4 rounded-xl aq-btn-gold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              onClick={() => onOpenAssistant?.()}
+              className="min-h-[44px] h-12 px-4 rounded-xl border border-amber-400/35 bg-[#081224]/85 text-[#F3DC93] hover:bg-[#14274A] text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>
-                {busyAction === 'generate'
-                  ? lang === 'en'
-                    ? 'Generating...'
-                    : 'جاري الإصدار...'
-                  : lang === 'en'
-                    ? 'Generate Invoices'
-                    : 'إصدار فواتير الشهر'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleTestNotification}
-              className="h-10 px-3.5 rounded-xl border border-amber-400/30 bg-[#081224]/85 text-xs font-semibold text-amber-100 hover:bg-[#14274A] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <BellRing className="w-4 h-4 text-[#D4AF37]" />
-              <span>{lang === 'en' ? 'Alert' : 'تنبيه الآن'}</span>
+              <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+              <span>اسأل المساعد</span>
             </button>
           </div>
         </div>
       </section>
 
       {toastMsg && (
-        <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-4 py-3 text-xs sm:text-sm font-medium text-emerald-100">
+        <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-4 py-3 text-[13px] font-medium text-emerald-100">
           {toastMsg}
         </div>
       )}
 
-      {/* 2. Top Grid: AI Assistant Card + 4 Real KPI Cards */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        {/* AI Real Estate Assistant Card */}
-        <div className="xl:col-span-4 aq-card-gold rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F3DC93] via-[#D4AF37] to-[#8C6414] p-[1.5px] shrink-0 shadow-[0_0_22px_rgba(212,175,55,0.3)]">
-              <div className="w-full h-full rounded-[inherit] bg-[#081224] flex items-center justify-center">
-                <Sparkles className="w-6 h-6 text-[#F3DC93]" />
-              </div>
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-extrabold font-display text-[#F3DC93]">
-                {t('aiCardTitle')}
-              </h2>
-              <p className="text-xs text-slate-300 mt-1 leading-relaxed">{t('aiCardDesc')}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-amber-400/20">
-            <div className="text-[11px] text-slate-300 tabular-nums">
-              {lateInvoices.length > 0 || expiringContracts.length > 0 || meterAnomalies.length > 0
-                ? lang === 'en'
-                  ? `${lateInvoices.length} overdue · ${expiringContracts.length} expiring`
-                  : `${lateInvoices.length} متأخر · ${expiringContracts.length} عقد ينتهي قريباً`
-                : lang === 'en'
-                  ? 'Live portfolio insights ready'
-                  : 'تحليلات فورية من بياناتك الحقيقية'}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('ai_workforce')}
-                className="h-9 px-3 rounded-xl border border-amber-400/35 bg-[#081224]/85 text-[#F3DC93] hover:bg-[#14274A] text-xs font-bold cursor-pointer"
-              >
-                {lang === 'en' ? '9 AI Staff' : 'الفريق الذكي (9)'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenAssistant?.()}
-                className="h-9 px-4 rounded-xl aq-btn-gold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{t('askAssistantCta')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 4 Real KPI Cards */}
-        <div className="xl:col-span-8 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="aq-card rounded-2xl p-4 flex flex-col justify-between bg-gradient-to-br from-[#1C1F4A]/85 to-[#0D1831]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-indigo-200">
-                {stats.collectionRate}% {lang === 'en' ? 'collected' : 'نسبة التحصيل'}
-              </span>
-              <Wallet className="w-4 h-4 text-[#D4AF37] shrink-0" />
-            </div>
-            <div className="mt-2">
-              <div className="text-lg sm:text-xl font-extrabold text-white tabular-nums">
+      {/* 02. Compact Summary Strip (Collected / Remaining / Occupancy) */}
+      <section className="aq-card rounded-2xl overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-[rgba(212,175,55,0.16)]">
+          <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] text-slate-400 font-medium">المحصّل</div>
+              <div className="text-xl font-extrabold text-white font-mono tabular-nums mt-0.5">
                 {formatEGP(stats.collected)}
               </div>
-              <div className="text-[11px] text-slate-300 mt-0.5">{t('kpiCollected')}</div>
             </div>
-            <div className="text-[10px] text-slate-400 mt-2 tabular-nums">
-              {lang === 'en'
-                ? `of ${formatEGP(stats.expected)}`
-                : `من إجمالي ${formatEGP(stats.expected)}`}
-            </div>
+            <span className="text-xs font-bold text-emerald-300 font-mono tabular-nums">
+              {stats.collectionRate}%
+            </span>
           </div>
 
-          <div className="aq-card rounded-2xl p-4 flex flex-col justify-between bg-gradient-to-br from-[#0F2F3D]/85 to-[#0D1831]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-emerald-300">
-                {lang === 'en' ? 'Active' : 'نشط'}
-              </span>
-              <Users className="w-4 h-4 text-emerald-400 shrink-0" />
-            </div>
-            <div className="mt-2">
-              <div className="text-2xl font-extrabold text-white tabular-nums">
-                {activeTenants.length}
-              </div>
-              <div className="text-[11px] text-slate-300 mt-0.5">{t('kpiTenants')}</div>
-            </div>
-            <div className="text-[10px] text-slate-400 mt-2 tabular-nums">
-              {lang === 'en'
-                ? `${monthInvoices.length} monthly bills`
-                : `${monthInvoices.length} فاتورة لهذا الشهر`}
-            </div>
-          </div>
-
-          <div className="aq-card rounded-2xl p-4 flex flex-col justify-between bg-gradient-to-br from-[#1C2A45]/85 to-[#0D1831]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[#F3DC93]">
-                {units.length > 0
-                  ? `${Math.round((stats.occupiedCount / units.length) * 100)}% ${
-                      lang === 'en' ? 'occ.' : 'إشغال'
-                    }`
-                  : '—'}
-              </span>
-              <Building2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
-            </div>
-            <div className="mt-2">
-              <div className="text-2xl font-extrabold text-white tabular-nums">
-                {stats.vacantCount}
-              </div>
-              <div className="text-[11px] text-slate-300 mt-0.5">{t('kpiAvailable')}</div>
-            </div>
-            <div className="text-[10px] text-slate-400 mt-2 tabular-nums">
-              {lang === 'en'
-                ? `${stats.occupiedCount} of ${units.length} occupied`
-                : `${stats.occupiedCount} مؤجرة من ${units.length} وحدة`}
-            </div>
-          </div>
-
-          <div className="aq-card rounded-2xl p-4 flex flex-col justify-between bg-gradient-to-br from-[#16274B]/85 to-[#0D1831]">
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className={`text-[11px] font-bold ${
-                  lateInvoices.length > 0 ? 'text-rose-300' : 'text-emerald-300'
-                }`}
-              >
-                {lateInvoices.length > 0
-                  ? lang === 'en'
-                    ? `${lateInvoices.length} late`
-                    : `${lateInvoices.length} متأخر`
-                  : lang === 'en'
-                    ? 'On track'
-                    : 'منتظم'}
-              </span>
-              <FileText className="w-4 h-4 text-sky-300 shrink-0" />
-            </div>
-            <div className="mt-2">
-              <div className="text-lg sm:text-xl font-extrabold text-white tabular-nums">
+          <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] text-slate-400 font-medium">المتبقي</div>
+              <div className="text-xl font-extrabold text-white font-mono tabular-nums mt-0.5">
                 {formatEGP(stats.remaining)}
               </div>
-              <div className="text-[11px] text-slate-300 mt-0.5">
-                {lang === 'en' ? 'Remaining Due' : 'المتبقي للتحصيل'}
+            </div>
+            <span
+              className={`text-xs font-bold font-mono tabular-nums ${
+                overdueSummary.count > 0 ? 'text-rose-300' : 'text-slate-300'
+              }`}
+            >
+              {overdueSummary.count > 0 ? `${overdueSummary.count} متأخر` : 'منتظم'}
+            </span>
+          </div>
+
+          <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] text-slate-400 font-medium">الإشغال</div>
+              <div className="text-xl font-extrabold text-white font-mono tabular-nums mt-0.5">
+                {stats.occupiedCount} / {units.length}
               </div>
             </div>
-            <div className="text-[10px] text-slate-400 mt-2 tabular-nums">
-              {expiringContracts.length > 0
-                ? lang === 'en'
-                  ? `${expiringContracts.length} leases expiring`
-                  : `${expiringContracts.length} عقد ينتهي خلال 60 يوم`
-                : lang === 'en'
-                  ? `${buildings.length} buildings`
-                  : `${buildings.length} عمارة مسجلة`}
-            </div>
+            <span className="text-xs font-bold text-[#F3DC93] font-mono tabular-nums">
+              {occupancyPct}%
+            </span>
           </div>
         </div>
-      </div>
-
-      {/* 3. Featured Properties & Listings Carousel */}
-      <section className="aq-card rounded-3xl overflow-hidden">
-        {activeSlide ? (
-          <div className="relative min-h-[210px] sm:min-h-[235px] flex items-end">
-            <img
-              src={activeSlide.image}
-              alt={activeSlide.title}
-              className="absolute inset-0 w-full h-full object-cover opacity-50"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#060D1D] via-[#060D1D]/65 to-[#060D1D]/25" />
-
-            <div className="relative z-10 w-full p-5 sm:p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="space-y-1.5 max-w-2xl">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#F3DC93] bg-[#081224]/80 border border-amber-400/30 px-2.5 py-1 rounded-lg">
-                  <Megaphone className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>{t('featuredTitle')}</span>
-                </div>
-                <h2 className="text-xl sm:text-2xl font-extrabold font-display text-white">
-                  {activeSlide.title}
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-200 flex items-center gap-2 flex-wrap">
-                  <span>{activeSlide.subtitle}</span>
-                  <span className="text-[#F3DC93] font-bold tabular-nums">· {activeSlide.metric}</span>
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {featuredSlides.length > 1 && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCarouselIdx(
-                          (prev) => (prev - 1 + featuredSlides.length) % featuredSlides.length
-                        )
-                      }
-                      aria-label="Previous slide"
-                      className="w-9 h-9 rounded-xl border border-amber-400/35 bg-[#081224]/85 text-amber-100 hover:bg-[#14274A] flex items-center justify-center cursor-pointer"
-                    >
-                      {isRtl ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCarouselIdx((prev) => (prev + 1) % featuredSlides.length)}
-                      aria-label="Next slide"
-                      className="w-9 h-9 rounded-xl border border-amber-400/35 bg-[#081224]/85 text-amber-100 hover:bg-[#14274A] flex items-center justify-center cursor-pointer"
-                    >
-                      {isRtl ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab(activeSlide.targetTab)}
-                  className="h-10 px-5 rounded-xl aq-btn-gold text-xs sm:text-sm cursor-pointer"
-                >
-                  {t('browseNow')}
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-base font-bold text-[#F3DC93]">{t('featuredTitle')}</h2>
-              <p className="text-xs text-slate-300">{t('featuredEmpty')}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('buildings')}
-                className="h-10 px-4 rounded-xl aq-btn-gold text-xs cursor-pointer"
-              >
-                {lang === 'en' ? '+ Add First Property' : '+ إضافة أول عمارة'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('marketing')}
-                className="h-10 px-4 rounded-xl border border-amber-400/35 bg-[#0D1A33] text-xs font-bold text-amber-100 hover:bg-[#15294F] cursor-pointer"
-              >
-                {t('marketing')}
-              </button>
-            </div>
-          </div>
-        )}
       </section>
 
-      {/* 4. Quick Access Operational Tiles */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {quickAccessItems.map(({ id, label, Icon, accent }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onNavigateTab(id)}
-            className={`rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-center transition-all cursor-pointer ${
-              accent
-                ? 'aq-card-gold hover:brightness-110'
-                : 'aq-card hover:border-amber-400/45 hover:bg-[#132547]'
-            }`}
-          >
-            <div className="w-10 h-10 rounded-xl bg-[#081224] border border-amber-400/30 flex items-center justify-center">
-              <Icon className="w-5 h-5 text-[#D4AF37]" />
-            </div>
-            <span className="text-xs font-bold text-slate-100">{label}</span>
-          </button>
-        ))}
+      {/* 03. Core 4 Tasks (Two Taps Away) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center gap-2 px-1">
+          <span className="aq-section-index">02</span>
+          <h2 className="text-sm font-bold text-[#F3DC93]">المهام الأساسية</h2>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {coreTasks.map(({ id, label, hint, Icon, onClick }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={onClick}
+              className="aq-card rounded-2xl p-4 text-right flex items-start gap-3 hover:border-amber-400/50 hover:bg-[#132547] cursor-pointer min-h-[72px]"
+            >
+              <div className="w-10 h-10 rounded-xl bg-[#081224] border border-amber-400/25 flex items-center justify-center shrink-0">
+                <Icon className="w-5 h-5 text-[#D4AF37]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[13px] sm:text-sm font-bold text-white leading-snug">{label}</div>
+                <div className="text-[12px] text-slate-400 mt-0.5 truncate">{hint}</div>
+              </div>
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* 5. Analytics Row: 6-Month Performance Area Chart + Top Properties + Gov Map + Status Donut + Today's Tasks */}

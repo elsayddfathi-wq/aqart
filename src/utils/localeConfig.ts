@@ -11,7 +11,7 @@ export interface MarketConfig {
 
 export const DEFAULT_COUNTRY_CODE = 'EG';
 export const DEFAULT_CURRENCY_CODE = 'EGP';
-export const DEFAULT_LOCALE = 'ar-EG';
+export const DEFAULT_LOCALE = 'ar-EG-u-nu-latn';
 export const DEFAULT_TIMEZONE = 'Africa/Cairo';
 
 export const SUPPORTED_MARKETS: readonly MarketConfig[] = [
@@ -21,7 +21,7 @@ export const SUPPORTED_MARKETS: readonly MarketConfig[] = [
     currencyCode: 'EGP',
     currencyLabelAr: 'جنيه مصري (EGP)',
     currencyShortAr: 'ج.م',
-    locale: 'ar-EG',
+    locale: 'ar-EG-u-nu-latn',
     timezone: 'Africa/Cairo',
     dialCode: '20',
   },
@@ -31,7 +31,7 @@ export const SUPPORTED_MARKETS: readonly MarketConfig[] = [
     currencyCode: 'SAR',
     currencyLabelAr: 'ريال سعودي (SAR)',
     currencyShortAr: 'ر.س',
-    locale: 'ar-SA',
+    locale: 'ar-SA-u-nu-latn',
     timezone: 'Asia/Riyadh',
     dialCode: '966',
   },
@@ -41,7 +41,7 @@ export const SUPPORTED_MARKETS: readonly MarketConfig[] = [
     currencyCode: 'AED',
     currencyLabelAr: 'درهم إماراتي (AED)',
     currencyShortAr: 'د.إ',
-    locale: 'ar-AE',
+    locale: 'ar-AE-u-nu-latn',
     timezone: 'Asia/Dubai',
     dialCode: '971',
   },
@@ -51,7 +51,7 @@ export const SUPPORTED_MARKETS: readonly MarketConfig[] = [
     currencyCode: 'KWD',
     currencyLabelAr: 'دينار كويتي (KWD)',
     currencyShortAr: 'د.ك',
-    locale: 'ar-KW',
+    locale: 'ar-KW-u-nu-latn',
     timezone: 'Asia/Kuwait',
     dialCode: '965',
   },
@@ -61,7 +61,7 @@ export const SUPPORTED_MARKETS: readonly MarketConfig[] = [
     currencyCode: 'JOD',
     currencyLabelAr: 'دينار أردني (JOD)',
     currencyShortAr: 'د.أ',
-    locale: 'ar-JO',
+    locale: 'ar-JO-u-nu-latn',
     timezone: 'Asia/Amman',
     dialCode: '962',
   },
@@ -71,7 +71,7 @@ export const SUPPORTED_MARKETS: readonly MarketConfig[] = [
     currencyCode: 'QAR',
     currencyLabelAr: 'ريال قطري (QAR)',
     currencyShortAr: 'ر.ق',
-    locale: 'ar-QA',
+    locale: 'ar-QA-u-nu-latn',
     timezone: 'Asia/Qatar',
     dialCode: '974',
   },
@@ -146,7 +146,10 @@ export function resolveOwnerLocaleConfig(settings?: {
   const currencyCode = isValidCurrencyCode(rawCurrency) ? rawCurrency : market.currencyCode;
 
   const rawLocale = String(settings?.locale || '').trim();
-  const locale = rawLocale.length >= 2 && rawLocale.length <= 20 ? rawLocale : market.locale;
+  const baseLocale = rawLocale.length >= 2 && rawLocale.length <= 20 ? rawLocale : market.locale;
+  const locale = baseLocale.startsWith('ar') && !baseLocale.includes('-u-nu-')
+    ? `${baseLocale}-u-nu-latn`
+    : baseLocale;
 
   const rawTimezone = String(settings?.timezone || '').trim();
   const timezone = rawTimezone.length >= 3 && rawTimezone.length <= 60 ? rawTimezone : market.timezone;
@@ -163,10 +166,14 @@ export function formatMarketCurrency(
   const cleanCurrency = isValidCurrencyCode(currencyCode)
     ? currencyCode.trim().toUpperCase()
     : DEFAULT_CURRENCY_CODE;
+  const safeLocale = (locale || DEFAULT_LOCALE).startsWith('ar') && !(locale || '').includes('-u-nu-')
+    ? `${locale}-u-nu-latn`
+    : (locale || DEFAULT_LOCALE);
   try {
-    return new Intl.NumberFormat(locale || DEFAULT_LOCALE, {
+    return new Intl.NumberFormat(safeLocale, {
       style: 'currency',
       currency: cleanCurrency,
+      numberingSystem: 'latn',
       maximumFractionDigits: cleanCurrency === 'KWD' || cleanCurrency === 'JOD' ? 3 : 2,
     }).format(safeAmount);
   } catch {

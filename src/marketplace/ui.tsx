@@ -68,7 +68,7 @@ export const MarketShell: React.FC<{ children: React.ReactNode; compact?: boolea
         {PLATFORM_NAME} — {PLATFORM_TAGLINE}
       </p>
       <p className="mt-2 leading-6">
-        النشر والبحث مجاني. الدفع مقابل الترويج فقط، ولسه بيتفعّل مع بوابة الدفع.
+        النشر والبحث على المنصة مجاني بالكامل.
       </p>
     </footer>
   </div>

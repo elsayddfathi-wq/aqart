@@ -92,6 +92,132 @@ export async function aiChat(params: {
   };
 }
 
+export async function aiChatStream(params: {
+  messages: WireMessage[];
+  mode: 'assistant' | 'role';
+  roleId?: string;
+  context?: unknown;
+  signal?: AbortSignal;
+  onDelta: (chunk: string) => void;
+}): Promise<AiChatResult> {
+  const token = await idToken();
+  const res = await fetch(`${AI_BACKEND_URL}/api/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      mode: params.mode,
+      roleId: params.roleId,
+      messages: params.messages,
+      context: params.context,
+      stream: true,
+    }),
+    signal: params.signal,
+  });
+  if (!res.ok) throw new Error(await readError(res));
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('text/event-stream') || !res.body) {
+    const data = (await res.json()) as {
+      reply?: string;
+      toolCalls?: AiToolCall[];
+      model?: string;
+    };
+    const reply = String(data.reply || '');
+    if (reply) params.onDelta(reply);
+    return {
+      reply,
+      toolCalls: Array.isArray(data.toolCalls) ? data.toolCalls : [],
+      model: String(data.model || ''),
+    };
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let fullReply = '';
+  let model = '';
+  const toolCalls: AiToolCall[] = [];
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+    for (const rawEvent of events) {
+      const line = rawEvent
+        .split('\n')
+        .find((l) => l.startsWith('data:'));
+      if (!line) continue;
+      const jsonStr = line.slice(5).trim();
+      if (!jsonStr || jsonStr === '[DONE]') continue;
+      let evt: {
+        type?: string;
+        text?: string;
+        model?: string;
+        message?: string;
+        toolCalls?: AiToolCall[];
+      };
+      try {
+        evt = JSON.parse(jsonStr);
+      } catch {
+        continue;
+      }
+      if (evt.type === 'error') {
+        throw new Error(evt.message || 'تعذر إكمال الرد من الخادم.');
+      }
+      if (evt.type === 'delta' && evt.text) {
+        fullReply += evt.text;
+        params.onDelta(evt.text);
+      }
+      if (evt.type === 'toolCalls' && Array.isArray(evt.toolCalls)) {
+        toolCalls.push(...evt.toolCalls);
+      }
+      if (evt.type === 'done' && evt.model) {
+        model = String(evt.model);
+      }
+    }
+  }
+
+  return {
+    reply: fullReply,
+    toolCalls,
+    model,
+  };
+}
+
+export interface MeterReadResult {
+  reading: number | null;
+  confidence: 'high' | 'medium' | 'low';
+  meterNumber: string;
+  notesArabic: string;
+  model: string;
+}
+
+export async function aiReadMeterPhoto(
+  imageDataUrl: string,
+  meterType: 'electric' | 'water' | 'gas'
+): Promise<MeterReadResult> {
+  const token = await idToken();
+  const res = await fetch(`${AI_BACKEND_URL}/api/meter-read`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ imageDataUrl, meterType }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  const data = (await res.json()) as Partial<MeterReadResult>;
+  return {
+    reading: typeof data.reading === 'number' && Number.isFinite(data.reading) ? data.reading : null,
+    confidence:
+      data.confidence === 'high' || data.confidence === 'medium' || data.confidence === 'low'
+        ? data.confidence
+        : 'low',
+    meterNumber: String(data.meterNumber || ''),
+    notesArabic: String(data.notesArabic || ''),
+    model: String(data.model || ''),
+  };
+}
+
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

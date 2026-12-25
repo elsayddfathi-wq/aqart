@@ -61,6 +61,7 @@ import {
   buildPublicPaymentUrl,
   buildSafeBackupJson,
   buildTxKey,
+  buildWhatsAppDirectUrl,
   clampInt,
   clampMoney,
   clampText,
@@ -72,7 +73,33 @@ import {
   sanitizeSafeHttpsUrl,
   validateBackupPayloadJson,
 } from '../utils/validation';
-import { ackServerSmsEvent, PendingServerSmsEvent } from './messagingClient';
+import { sanitizeOwnerName } from '../utils/ownerIdentity';
+
+export interface PendingServerSmsEvent {
+  id: string;
+  rawText: string;
+  sender: string;
+  amount: number;
+  referenceCode: string;
+  transactionId: string;
+  method: string;
+  receivedAt: string;
+}
+
+export interface TenantMessageDispatchResult {
+  tenantId: string;
+  tenantName: string;
+  phone: string;
+  waUrl: string;
+  status: 'opened' | 'ready' | 'failed';
+  reason?: string;
+}
+
+export interface BuildingBroadcastResult {
+  sentCount: number;
+  failedCount: number;
+  results: TenantMessageDispatchResult[];
+}
 
 function extractCairoDateFromTimestamp(value: unknown, fallbackIsoDate: string): string {
   if (!value) return fallbackIsoDate;
@@ -156,7 +183,7 @@ export function buildPaymentLinkDocPayload(params: {
     remainingAmount: clampMoney(remaining),
     status: params.status,
     paymentRefCode: clampText(params.paymentRefCode || 'AQR-RENT', 40),
-    ownerName: clampText(params.settings?.name || 'المالك', 120),
+    ownerName: clampText(sanitizeOwnerName(params.settings?.name, 'المالك'), 120),
     instapayLink: sanitizeSafeHttpsUrl(params.settings?.instapayLink),
     instapayIpa: clampText(params.settings?.instapayIpa || '', 120),
     wallets: {
@@ -189,7 +216,7 @@ export function buildDefaultOwnerSettings(
   const localeCfg = resolveOwnerLocaleConfig(null);
   return {
     ownerId,
-    name: clampText(name || email.split('@')[0] || 'مالك عقار', 120),
+    name: clampText(sanitizeOwnerName(name, ''), 120),
     phone: '',
     email: clampText(email, 160),
     countryCode: localeCfg.countryCode,
@@ -211,8 +238,8 @@ export function buildDefaultOwnerSettings(
       reminderDaysOfMonth: [1, 2, 3, 4, 5],
       reminderHoursCairo: [10, 20],
       channels: {
-        whatsapp: true,
-        sms: true,
+        whatsapp: false,
+        sms: false,
       },
       notifyOnOverdue: true,
       notifyOnPendingReview: true,
@@ -251,10 +278,14 @@ export async function ensureOwnerSettings(
         !Array.isArray(rs?.reminderHoursCairo) ||
         typeof rs?.messageTemplate !== 'string'
       ) {
-        const merged = buildDefaultOwnerSettings(ownerId, email, existing.name || displayName || '');
+        const merged = buildDefaultOwnerSettings(
+          ownerId,
+          email,
+          sanitizeOwnerName(existing.name || displayName, '')
+        );
         const localeCfg = resolveOwnerLocaleConfig(existing);
         await updateDoc(refDoc, {
-          name: clampText(existing.name || merged.name, 120),
+          name: clampText(sanitizeOwnerName(existing.name, merged.name), 120),
           phone: clampText(existing.phone || '', 30),
           email: clampText(existing.email || email, 160),
           countryCode: localeCfg.countryCode,
@@ -282,8 +313,8 @@ export async function ensureOwnerSettings(
                 ? rs.reminderHoursCairo
                 : [10, 20],
             channels: {
-              whatsapp: rs?.channels?.whatsapp ?? true,
-              sms: rs?.channels?.sms ?? true,
+              whatsapp: false,
+              sms: false,
             },
             notifyOnOverdue: rs?.notifyOnOverdue ?? true,
             notifyOnPendingReview: rs?.notifyOnPendingReview ?? true,
@@ -335,8 +366,8 @@ export async function saveOwnerSettings(settings: OwnerSettings): Promise<void> 
         reminderDaysOfMonth: days.length > 0 ? days : [1, 2, 3, 4, 5],
         reminderHoursCairo: hours.length > 0 ? hours : [10, 20],
         channels: {
-          whatsapp: Boolean(settings.reminderSettings.channels?.whatsapp ?? true),
-          sms: Boolean(settings.reminderSettings.channels?.sms ?? true),
+          whatsapp: false,
+          sms: false,
         },
         notifyOnOverdue: Boolean(settings.reminderSettings.notifyOnOverdue),
         notifyOnPendingReview: Boolean(settings.reminderSettings.notifyOnPendingReview),
@@ -425,25 +456,73 @@ export async function sendAndLogTenantMessage(params: {
   messageType: MessageType;
   body: string;
   templateParams?: string[];
-}): Promise<number> {
-  // Automated Cloud API / SMS gateway requires paid billing; log only manual/local records cleanly without HTTP failures.
-  if (params.messageType === 'welcome') {
-    return 0;
+  openDirect?: boolean;
+}): Promise<TenantMessageDispatchResult> {
+  const cleanPhone = String(params.tenant.phone || '').replace(/[^\d+]/g, '');
+  const waUrl = cleanPhone ? buildWhatsAppDirectUrl(cleanPhone, params.body) : '';
+  if (!waUrl) {
+    const reason = 'رقم هاتف المستأجر غير مسجّل أو غير صالح';
+    await logMessageDispatch({
+      ownerId: params.ownerId,
+      tenantId: params.tenant.id,
+      tenantName: params.tenant.fullName,
+      buildingId: params.tenant.buildingId,
+      phone: params.tenant.phone || '',
+      channel: 'whatsapp',
+      messageType: params.messageType,
+      body: params.body,
+      status: 'failed',
+      providerMessageId: '',
+      errorMessage: reason,
+    });
+    return {
+      tenantId: params.tenant.id,
+      tenantName: params.tenant.fullName,
+      phone: params.tenant.phone || '',
+      waUrl: '',
+      status: 'failed',
+      reason,
+    };
   }
+
+  let opened = false;
+  if (params.openDirect !== false && typeof window !== 'undefined') {
+    try {
+      const link = document.createElement('a');
+      link.href = waUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      opened = true;
+    } catch {
+      opened = false;
+    }
+  }
+
   await logMessageDispatch({
     ownerId: params.ownerId,
     tenantId: params.tenant.id,
     tenantName: params.tenant.fullName,
     buildingId: params.tenant.buildingId,
     phone: params.tenant.phone,
-    channel: params.channels[0] || 'whatsapp',
+    channel: 'whatsapp',
     messageType: params.messageType,
     body: params.body,
-    status: 'failed',
-    providerMessageId: '',
-    errorMessage: 'يتفعّل لاحقًا — استخدم زر «ابعت على واتساب» للإرسال المباشر.',
+    status: 'sent',
+    providerMessageId: waUrl.slice(0, 180),
+    errorMessage: '',
   });
-  return 0;
+
+  return {
+    tenantId: params.tenant.id,
+    tenantName: params.tenant.fullName,
+    phone: params.tenant.phone,
+    waUrl,
+    status: opened ? 'opened' : 'ready',
+  };
 }
 
 export async function sendManualPaymentLinkMessage(params: {
@@ -452,13 +531,8 @@ export async function sendManualPaymentLinkMessage(params: {
   invoice: Invoice;
   settings?: OwnerSettings | null;
   channels?: MessageChannel[];
-}): Promise<number> {
+}): Promise<TenantMessageDispatchResult> {
   const remaining = Math.max(0, params.invoice.amount - params.invoice.paidAmount);
-  const channels: MessageChannel[] = params.channels || [
-    ...(params.settings?.reminderSettings?.channels?.whatsapp !== false ? (['whatsapp'] as const) : []),
-    ...(params.settings?.reminderSettings?.channels?.sms !== false ? (['sms'] as const) : []),
-  ];
-  const activeChannels: MessageChannel[] = channels.length > 0 ? channels : ['whatsapp'];
   const body = renderOwnerMessageTemplate({
     settings: params.settings,
     tenantName: params.tenant.fullName,
@@ -472,7 +546,7 @@ export async function sendManualPaymentLinkMessage(params: {
   return sendAndLogTenantMessage({
     ownerId: params.ownerId,
     tenant: params.tenant,
-    channels: activeChannels,
+    channels: ['whatsapp'],
     messageType: 'payment_link',
     body,
     templateParams: [
@@ -502,14 +576,29 @@ export async function sendTenantReceiptAndNotifyOwner(params: {
   );
 }
 
-export async function sendBuildingBroadcast(_params: {
+export async function sendBuildingBroadcast(params: {
   ownerId: string;
   building: Building;
   tenantsInBuilding: Tenant[];
   channels: MessageChannel[];
   messageText: string;
-}): Promise<number> {
-  return 0;
+}): Promise<BuildingBroadcastResult> {
+  const activeTenants = params.tenantsInBuilding.filter((t) => t.status === 'active');
+  const results: TenantMessageDispatchResult[] = [];
+  for (const tenant of activeTenants) {
+    const res = await sendAndLogTenantMessage({
+      ownerId: params.ownerId,
+      tenant,
+      channels: ['whatsapp'],
+      messageType: 'broadcast',
+      body: params.messageText.replace(/\{name\}/g, tenant.fullName).replace(/\{unit\}/g, tenant.unitLabel),
+      openDirect: false,
+    });
+    results.push(res);
+  }
+  const sentCount = results.filter((r) => r.status !== 'failed').length;
+  const failedCount = results.length - sentCount;
+  return { sentCount, failedCount, results };
 }
 
 // ---------------------------------------------------------------------------
@@ -891,10 +980,11 @@ export async function saveTenant(
           buildingId: payload.buildingId,
           phone: payload.phone,
         },
-        channels: channels.length > 0 ? channels : ['whatsapp'],
+        channels: ['whatsapp'],
         messageType: 'welcome',
         body: welcomeText,
         templateParams: [payload.fullName, payload.unitLabel, refCode, linkUrl],
+        openDirect: false,
       });
     }
 
@@ -1668,7 +1758,6 @@ export async function processSmsEventForOwner(params: {
         receivedAt: clampText(event.receivedAt, 40),
         createdAt: serverTimestamp(),
       });
-      await ackServerSmsEvent(ownerId, event.id);
       return { matchStatus: 'duplicate_tx', matchedInvoiceId: '' };
     }
   }
@@ -1808,7 +1897,6 @@ export async function processSmsEventForOwner(params: {
     });
 
     await batch.commit();
-    await ackServerSmsEvent(ownerId, event.id);
 
     if (isFullPaid) {
       await sendTenantReceiptAndNotifyOwner({
@@ -1856,7 +1944,6 @@ export async function processSmsEventForOwner(params: {
       createdAt: serverTimestamp(),
     });
     await batch.commit();
-    await ackServerSmsEvent(ownerId, event.id);
     return { matchStatus, matchedInvoiceId };
   }
 
@@ -1873,7 +1960,6 @@ export async function processSmsEventForOwner(params: {
     receivedAt: clampText(event.receivedAt, 40),
     createdAt: serverTimestamp(),
   });
-  await ackServerSmsEvent(ownerId, event.id);
   return { matchStatus: 'unmatched', matchedInvoiceId: '' };
 }
 

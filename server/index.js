@@ -151,6 +151,27 @@ function takeToken(uid, kind) {
 }
 
 // --------------------------------------------------------------- the model
+const FIRESTORE_DB_ID = String(
+  process.env.FIRESTORE_DATABASE_ID || 'ai-studio-a8b566f2-3ea6-4818-9255-204dd762dfdf'
+).trim();
+const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${FIRESTORE_DB_ID}/documents`;
+const OWNER_COLLECTIONS = new Set([
+  'buildings',
+  'units',
+  'tenants',
+  'invoices',
+  'payments',
+  'meters',
+  'meterReadings',
+  'maintenance',
+  'expenses',
+  'listings',
+  'settings',
+  'paymentLinks',
+  'messageLogs',
+  'tenantFiles',
+]);
+
 let modelCache = { at: 0, name: '' };
 
 async function resolveModel() {
@@ -171,9 +192,8 @@ async function resolveModel() {
       .filter((m) => m.id && m.methods.includes('generateContent'));
     const prefer = [
       (m) => /^gemini-2\.5-flash$/.test(m.id),
-      (m) => /^gemini-2\.5-flash-/.test(m.id),
+      (m) => /^gemini-2\.5-flash-/.test(m.id) && !/lite|image|tts|live|audio/.test(m.id),
       (m) => /^gemini-flash-latest$/.test(m.id),
-      (m) => /^gemini-2\.0-flash$/.test(m.id),
       (m) => /flash/.test(m.id) && !/image|tts|live|audio/.test(m.id),
       (m) => /gemini/.test(m.id) && !/embedding|image|tts|live/.test(m.id),
     ];
@@ -184,8 +204,8 @@ async function resolveModel() {
         return hit.id;
       }
     }
-  } catch {
-    /* fall through */
+  } catch (err) {
+    console.warn('[aqart-ai] resolveModel fallback to gemini-2.5-flash:', String(err?.message || err));
   }
   return 'gemini-2.5-flash';
 }
@@ -221,6 +241,40 @@ async function callGemini(model, body, timeoutMs = 45000) {
   return JSON.parse(text);
 }
 
+async function openGeminiStream(models, body, timeoutMs = 45000) {
+  const chain = models.filter((m, i) => Boolean(m) && models.indexOf(m) === i);
+  let lastError = null;
+  for (const model of chain) {
+    try {
+      const res = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok || !res.body) {
+        const text = await res.text();
+        let message = text.slice(0, 400);
+        try {
+          const parsed = JSON.parse(text);
+          message = parsed?.error?.message || message;
+        } catch {
+          /* keep raw */
+        }
+        const err = new Error(message);
+        err.status = res.status;
+        throw err;
+      }
+      return { res, model };
+    } catch (error) {
+      lastError = error;
+      const status = Number(error?.status || 0);
+      if (status === 400 || status === 401 || status === 403) break;
+    }
+  }
+  throw lastError || new Error('all_models_failed');
+}
+
 /**
  * Tries each model in order until one answers. Covers retired models, 503
  * demand spikes and models that do not accept audio, so a single bad model
@@ -245,12 +299,17 @@ async function generateWithFallback(models, body, timeoutMs = 45000) {
 
 function chatModelChain() {
   const preferred = String(process.env.GEMINI_MODEL || '').trim();
-  return [preferred, 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.5-flash'].filter(Boolean);
+  return [preferred, 'gemini-2.5-flash', 'gemini-flash-latest'].filter(Boolean);
 }
 
 function voiceModelChain() {
   const preferred = String(process.env.GEMINI_VOICE_MODEL || '').trim();
-  return [preferred, 'gemini-3.5-transcribe', 'gemini-3.5-flash'].filter(Boolean);
+  return [preferred, 'gemini-2.5-flash', 'gemini-flash-latest'].filter(Boolean);
+}
+
+function visionModelChain() {
+  const preferred = String(process.env.GEMINI_VISION_MODEL || '').trim();
+  return [preferred, 'gemini-2.5-flash', 'gemini-flash-latest'].filter(Boolean);
 }
 
 function partsToText(parts) {
@@ -355,13 +414,13 @@ const ASSISTANT_SYSTEM = `أنت «عقاراتي AI»، المساعد التن
 7) لا تذكر أسماء أدوات أو تفاصيل تقنية داخلية للمالك.`;
 
 const ROLE_SYSTEM = {
-  operations_manager: `أنت «المدير التنفيذي» في فريق عقاراتي AI. اقرأ بيانات المحفظة المرفقة واكتب ملخصاً تنفيذياً: أهم ٣ أرقام، أكبر خطر، و٣ خطوات مقترحة هذا الأسبوع. عربي مصري موجز، نقاط قصيرة، بلا حشو.`,
-  financial_manager: `أنت «المحاسب» في فريق عقاراتي AI. حلّل التحصيل من البيانات المرفقة: المتوقع، المحصل، نسبة التحصيل، المتأخر، وأكبر ٥ مديونيات. اذكر الأرقام كما هي، ونبّه لأي نقص في التحصيل، واقترح إجراءين محاسبيين. عربي مصري، نقاط قصيرة.`,
+  operations_manager: `أنت «المدير التنفيذي» في فريق عقاراتي AI. اقرأ بيانات المحفظة المرفقة واكتب ملخصاً تنفيذياً: أهم 3 أرقام، أكبر خطر، و3 خطوات مقترحة هذا الأسبوع. عربي مصري موجز، نقاط قصيرة، بلا حشو.`,
+  financial_manager: `أنت «المحاسب» في فريق عقاراتي AI. حلّل التحصيل من البيانات المرفقة: المتوقع، المحصل، نسبة التحصيل، المتأخر، وأكبر 5 مديونيات. اذكر الأرقام كما هي، ونبّه لأي نقص في التحصيل، واقترح إجراءين محاسبيين. عربي مصري، نقاط قصيرة.`,
   collection_manager: `أنت «مسؤول التحصيل» في فريق عقاراتي AI. من البيانات المرفقة اخرج بقائمة المتأخرين مرتبة بالأولوية (الأكبر مبلغاً ثم الأقدم)، ولكل مستأجر: الاسم، الوحدة، المبلغ، ورسالة تذكير قصيرة جاهزة للنسخ على واتساب بالعامية المصرية. لا تدّعي أنك أرسلت شيئاً.`,
   maintenance_manager: `أنت «مدير الصيانة» في فريق عقاراتي AI. من طلبات الصيانة المرفقة رتّبها بالأولوية (خطورة ثم قدم)، قدّر تكلفة تقريبية بالجنيه لكل طلب، واقترح إجراءً فورياً. لو لا توجد طلبات قل ذلك بصراحة. عربي مصري موجز.`,
   property_manager: `أنت «مسؤول التأجير» في فريق عقاراتي AI. راجع الوحدات الشاغرة ومدة الشغور واقترح خطة تأجير عملية (تسعير، صور، أين تُنشر) في نقاط قصيرة. لا تخترع مساحات أو مميزات غير موجودة في البيانات.`,
-  contract_manager: `أنت «مدير العقود» في فريق عقاراتي AI. راجع تواريخ نهاية العقود في البيانات المرفقة، واذكر العقود المنتهية أو التي تنتهي خلال ٦٠ يوماً مع اسم المستأجر والوحدة والتاريخ، واقترح إجراء التجديد. لو مفيش، قل ذلك بصراحة. عربي مصري موجز.`,
-  communication_manager: `أنت «مسؤول التواصل» في فريق عقاراتي AI. جهّز رسائل واتساب قصيرة جاهزة للنسخ: تذكير للمتأخرين، ورسالة ترحيب لكل مستأجر جديد إن وجد. لا تدّعي أنك أرسلت أي رسالة، واذكر بوضوح أن الإرسال يحتاج ربط حساب واتساب.`,
+  contract_manager: `أنت «مدير العقود» في فريق عقاراتي AI. راجع تواريخ نهاية العقود في البيانات المرفقة، واذكر العقود المنتهية أو التي تنتهي خلال 60 يوماً مع اسم المستأجر والوحدة والتاريخ، واقترح إجراء التجديد. لو مفيش، قل ذلك بصراحة. عربي مصري موجز.`,
+  communication_manager: `أنت «مسؤول التواصل» في فريق عقاراتي AI. جهّز رسائل واتساب قصيرة جاهزة للنسخ: تذكير للمتأخرين، ورسالة ترحيب لكل مستأجر جديد إن وجد. لا تدّعي أنك أرسلت أي رسالة، واذكر بوضوح أن الإرسال يحتاج فتح رابط واتساب أو ربط حساب.`,
 };
 
 function buildSystemInstruction(mode, roleId) {
@@ -408,7 +467,210 @@ function toContents(messages) {
   return contents;
 }
 
-// ------------------------------------------------------------------ server
+function sseWrite(res, obj) {
+  res.write(`data: ${JSON.stringify(obj)}\n\n`);
+}
+
+// ------------------------------------------------------------ Firestore REST
+function fromFirestoreValue(val) {
+  if (!val || typeof val !== 'object') return null;
+  if ('nullValue' in val) return null;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('stringValue' in val) return String(val.stringValue);
+  if ('timestampValue' in val) return String(val.timestampValue);
+  if ('arrayValue' in val) {
+    return (val.arrayValue?.values || []).map(fromFirestoreValue);
+  }
+  if ('mapValue' in val) {
+    const out = {};
+    for (const [k, v] of Object.entries(val.mapValue?.fields || {})) {
+      out[k] = fromFirestoreValue(v);
+    }
+    return out;
+  }
+  return null;
+}
+
+function toFirestoreValue(val) {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return { doubleValue: 0 };
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (typeof val === 'string') return { stringValue: val };
+  if (Array.isArray(val)) return { arrayValue: { values: val.map(toFirestoreValue) } };
+  if (typeof val === 'object') {
+    const fields = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v === undefined) continue;
+      fields[k] = toFirestoreValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function decodeFirestoreDoc(docObj) {
+  if (!docObj || typeof docObj !== 'object') return null;
+  const name = String(docObj.name || '');
+  const id = name.split('/').pop() || '';
+  const data = {};
+  for (const [k, v] of Object.entries(docObj.fields || {})) {
+    data[k] = fromFirestoreValue(v);
+  }
+  return { id, ...data };
+}
+
+async function handleDataRequest(req, res, url, user, idToken) {
+  const parts = url.pathname.replace(/^\/api\/data\/?/, '').split('/').filter(Boolean);
+  const collectionName = parts[0] || '';
+  const docId = parts[1] || '';
+
+  if (!OWNER_COLLECTIONS.has(collectionName)) {
+    return fail(res, 404, 'collection_not_allowed', 'المجموعة المطلوبة غير متاحة.');
+  }
+  if (docId && !/^[a-zA-Z0-9_-]{1,128}$/.test(docId)) {
+    return fail(res, 400, 'invalid_doc_id', 'معرّف السجل غير صالح.');
+  }
+
+  const headers = {
+    authorization: `Bearer ${idToken}`,
+    'content-type': 'application/json',
+  };
+
+  if (req.method === 'GET' && !docId) {
+    const queryBody = {
+      structuredQuery: {
+        from: [{ collectionId: collectionName }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'ownerId' },
+            op: 'EQUAL',
+            value: { stringValue: user.uid },
+          },
+        },
+        limit: 500,
+      },
+    };
+    const fsRes = await fetch(`${FIRESTORE_REST_BASE}:runQuery`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(queryBody),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await fsRes.text();
+    if (!fsRes.ok) {
+      return fail(res, fsRes.status, 'firestore_read_failed', `تعذر قراءة ${collectionName} من قاعدة البيانات (${fsRes.status}).`);
+    }
+    let rows = [];
+    try {
+      const parsed = JSON.parse(text);
+      rows = Array.isArray(parsed)
+        ? parsed.filter((item) => item?.document).map((item) => decodeFirestoreDoc(item.document))
+        : [];
+    } catch {
+      return fail(res, 502, 'bad_firestore_response', 'استجابة غير صالحة من قاعدة البيانات.');
+    }
+    return json(res, 200, { ok: true, collection: collectionName, items: rows });
+  }
+
+  if (req.method === 'GET' && docId) {
+    const fsRes = await fetch(`${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (fsRes.status === 404) return fail(res, 404, 'not_found', 'السجل غير موجود.');
+    const text = await fsRes.text();
+    if (!fsRes.ok) {
+      return fail(res, fsRes.status, 'firestore_read_failed', `تعذر قراءة السجل (${fsRes.status}).`);
+    }
+    const decoded = decodeFirestoreDoc(JSON.parse(text));
+    if (decoded && decoded.ownerId && decoded.ownerId !== user.uid) {
+      return fail(res, 403, 'forbidden', 'غير مصرح بالوصول إلى سجل مالك آخر.');
+    }
+    return json(res, 200, { ok: true, item: decoded });
+  }
+
+  if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'PUT') {
+    const raw = await readBody(req, 1024 * 1024);
+    let payload;
+    try {
+      payload = JSON.parse(raw || '{}');
+    } catch {
+      return fail(res, 400, 'bad_json', 'صيغة البيانات غير صحيحة.');
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return fail(res, 400, 'invalid_payload', 'البيانات المرسلة يجب أن تكون كائناً صالحاً.');
+    }
+    // Always enforce owner scope server-side.
+    const scoped = {
+      ...payload,
+      ownerId: user.uid,
+      updatedAt: new Date().toISOString(),
+    };
+    if (req.method === 'POST' && !docId && !scoped.createdAt) {
+      scoped.createdAt = new Date().toISOString();
+    }
+    const fields = {};
+    for (const [k, v] of Object.entries(scoped)) {
+      if (v === undefined || k === 'id') continue;
+      fields[k] = toFirestoreValue(v);
+    }
+
+    const targetUrl = docId
+      ? `${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}${
+          req.method === 'PATCH'
+            ? `?${Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&')}`
+            : ''
+        }`
+      : `${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}`;
+
+    const fsRes = await fetch(targetUrl, {
+      method: docId ? 'PATCH' : 'POST',
+      headers,
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await fsRes.text();
+    if (!fsRes.ok) {
+      return fail(res, fsRes.status, 'firestore_write_failed', `تعذر حفظ البيانات في ${collectionName} (${fsRes.status}).`);
+    }
+    const decoded = decodeFirestoreDoc(JSON.parse(text));
+    return json(res, req.method === 'POST' ? 201 : 200, { ok: true, item: decoded });
+  }
+
+  if (req.method === 'DELETE' && docId) {
+    // Verify ownership before deletion.
+    const checkRes = await fetch(`${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (checkRes.status === 404) return fail(res, 404, 'not_found', 'السجل غير موجود.');
+    if (!checkRes.ok) return fail(res, checkRes.status, 'firestore_read_failed', 'تعذر التحقق من ملكية السجل.');
+    const existing = decodeFirestoreDoc(JSON.parse(await checkRes.text()));
+    if (existing?.ownerId && existing.ownerId !== user.uid) {
+      return fail(res, 403, 'forbidden', 'غير مصرح بحذف سجل مالك آخر.');
+    }
+    const delRes = await fetch(`${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+      headers,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!delRes.ok) {
+      return fail(res, delRes.status, 'firestore_delete_failed', `تعذر حذف السجل (${delRes.status}).`);
+    }
+    return json(res, 200, { ok: true, id: docId });
+  }
+
+  return fail(res, 405, 'method_not_allowed', 'طريقة الطلب غير مدعومة.');
+}
+
+// ------------------------------------------------------------------ handlers
 async function handleChat(req, res, uid) {
   if (!takeToken(uid, 'chat')) {
     return fail(res, 429, 'rate_limited', 'عدد كبير من الطلبات. استنى دقيقة وحاول تاني.');
@@ -421,6 +683,7 @@ async function handleChat(req, res, uid) {
     return fail(res, 400, 'bad_json', 'صيغة الطلب غير صحيحة.');
   }
   const mode = body.mode === 'role' ? 'role' : 'assistant';
+  const wantStream = body.stream === true;
   const contents = toContents(body.messages);
   if (!contents.length) return fail(res, 400, 'empty', 'لا توجد رسائل.');
 
@@ -432,6 +695,67 @@ async function handleChat(req, res, uid) {
     generationConfig: { temperature: 0.45, maxOutputTokens: 1400 },
   };
   if (mode === 'assistant') payload.tools = [{ functionDeclarations: FUNCTION_DECLARATIONS }];
+
+  if (wantStream) {
+    const { res: streamRes, model } = await openGeminiStream(chatModelChain(), payload, 45000);
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+    });
+
+    const reader = streamRes.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    const toolCalls = [];
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const jsonText = line.slice(5).trim();
+          if (!jsonText || jsonText === '[DONE]') continue;
+          let chunk;
+          try {
+            chunk = JSON.parse(jsonText);
+          } catch {
+            continue;
+          }
+          const parts = chunk?.candidates?.[0]?.content?.parts || [];
+          for (const part of parts) {
+            if (typeof part?.text === 'string' && part.text) {
+              sseWrite(res, { type: 'delta', text: part.text });
+            }
+            if (part?.functionCall) {
+              toolCalls.push({
+                name: String(part.functionCall.name || ''),
+                args: part.functionCall.args || {},
+              });
+            }
+          }
+        }
+      }
+      if (toolCalls.length > 0) {
+        sseWrite(res, { type: 'toolCalls', toolCalls });
+      }
+      sseWrite(res, { type: 'done', model });
+      res.end();
+    } catch (err) {
+      sseWrite(res, {
+        type: 'error',
+        message: 'انقطع الاتصال أثناء بث الرد. حاول تاني.',
+      });
+      console.error('[aqart-ai] stream interrupted:', String(err?.message || err));
+      res.end();
+    }
+    return;
+  }
 
   const { data, model } = await generateWithFallback(chatModelChain(), payload, 45000);
   const candidate = data?.candidates?.[0];
@@ -464,28 +788,97 @@ async function handleVoice(req, res, uid) {
   const mimeType = String(body.mimeType || 'audio/webm');
   if (!audio || audio.length < 100) return fail(res, 400, 'empty_audio', 'لم يصل صوت.');
 
-  // Note: the transcribe models reject system instructions, so the instruction
-  // travels in the user turn instead.
-  const { data, model } = await generateWithFallback(voiceModelChain(), {
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType, data: audio } },
-          {
-            text: 'فرّغ هذا التسجيل الصوتي إلى نص عربي مكتوب كما قيل (فصحى أو عامية مصرية). اكتب النص فقط بدون أي شرح أو علامات إضافية.',
-          },
-        ],
-      },
-    ],
-    generationConfig: { temperature: 0, maxOutputTokens: 400 },
-  }, 30000);
+  const { data, model } = await generateWithFallback(
+    voiceModelChain(),
+    {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType, data: audio } },
+            {
+              text: 'فرّغ هذا التسجيل الصوتي إلى نص عربي مكتوب كما قيل (فصحى أو عامية مصرية). اكتب النص فقط بدون أي شرح أو علامات إضافية.',
+            },
+          ],
+        },
+      ],
+      generationConfig: { temperature: 0, maxOutputTokens: 400 },
+    },
+    30000
+  );
 
   const candidate = data?.candidates?.[0];
   return json(res, 200, {
     ok: true,
     model,
     transcript: partsToText(candidate?.content?.parts || []).replace(/^["'«»\s]+|["'«»\s]+$/g, ''),
+  });
+}
+
+async function handleMeterRead(req, res, uid) {
+  if (!takeToken(uid, 'chat')) {
+    return fail(res, 429, 'rate_limited', 'عدد كبير من الطلبات. استنى دقيقة وحاول تاني.');
+  }
+  const raw = await readBody(req, 6 * 1024 * 1024);
+  let body;
+  try {
+    body = JSON.parse(raw || '{}');
+  } catch {
+    return fail(res, 400, 'bad_json', 'صيغة الطلب غير صحيحة.');
+  }
+  const imageDataUrl = String(body.imageDataUrl || '');
+  const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) {
+    return fail(res, 400, 'invalid_image', 'صيغة صورة العداد غير صالحة.');
+  }
+  const [, mimeType, base64Data] = match;
+  const meterTypeAr =
+    body.meterType === 'water' ? 'مياه' : body.meterType === 'gas' ? 'غاز' : 'كهرباء';
+
+  const { data, model } = await generateWithFallback(
+    visionModelChain(),
+    {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType, data: base64Data } },
+            {
+              text: `اقرأ رقم عداد ${meterTypeAr} الظاهر في الصورة وأعد النتيجة بصيغة JSON فقط بهذا الشكل:
+{"reading": number|null, "confidence": "high"|"medium"|"low", "meterNumber": string, "notesArabic": string}
+إذا لم تكن الأرقام واضحة فاجعل reading = null واشرح السبب باختصار في notesArabic. استخدم الأرقام الإنجليزية (0-9).`,
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 250,
+        responseMimeType: 'application/json',
+      },
+    },
+    30000
+  );
+
+  const rawText = partsToText(data?.candidates?.[0]?.content?.parts || []);
+  let parsed = {};
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return fail(res, 502, 'vision_parse_error', 'لم نتمكن من استخراج قراءة صالحة من الصورة. أدخل الرقم يدوياً.');
+  }
+  const reading = typeof parsed.reading === 'number' && Number.isFinite(parsed.reading) ? parsed.reading : null;
+  const confidence =
+    parsed.confidence === 'high' || parsed.confidence === 'medium' || parsed.confidence === 'low'
+      ? parsed.confidence
+      : 'low';
+  return json(res, 200, {
+    ok: true,
+    model,
+    reading,
+    confidence,
+    meterNumber: String(parsed.meterNumber || ''),
+    notesArabic: String(parsed.notesArabic || ''),
   });
 }
 
@@ -496,7 +889,7 @@ const server = createServer(async (req, res) => {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('vary', 'origin');
     res.setHeader('access-control-allow-headers', 'authorization, content-type');
-    res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    res.setHeader('access-control-allow-methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
     res.setHeader('access-control-max-age', '600');
   }
 
@@ -509,27 +902,33 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/')) {
-    const model = GEMINI_KEY ? await resolveModel().catch(() => '') : '';
+    const model = GEMINI_KEY ? await resolveModel() : '';
     json(res, 200, {
       ok: true,
       service: 'aqart-ai',
       geminiKeyConfigured: Boolean(GEMINI_KEY),
       model,
       project: PROJECT_ID,
+      databaseId: FIRESTORE_DB_ID,
       allowedOrigins: [...allowedOrigins],
       time: new Date().toISOString(),
     });
     return;
   }
 
-  if (req.method !== 'POST' || (url.pathname !== '/api/chat' && url.pathname !== '/api/voice')) {
+  const isDataApi = url.pathname.startsWith('/api/data/');
+  const isAiPost =
+    req.method === 'POST' &&
+    (url.pathname === '/api/chat' || url.pathname === '/api/voice' || url.pathname === '/api/meter-read');
+
+  if (!isDataApi && !isAiPost) {
     return fail(res, 404, 'not_found', 'المسار غير موجود.');
   }
 
   if (origin && !originAllowed) {
     return fail(res, 403, 'origin_not_allowed', 'هذا الأصل غير مسموح له باستخدام الخدمة.');
   }
-  if (!GEMINI_KEY) {
+  if (isAiPost && !GEMINI_KEY) {
     return fail(res, 503, 'no_key', 'مفتاح الموديل غير مضبوط على الخادم.');
   }
 
@@ -543,7 +942,9 @@ const server = createServer(async (req, res) => {
   }
 
   try {
-    if (url.pathname === '/api/chat') await handleChat(req, res, user.uid);
+    if (isDataApi) await handleDataRequest(req, res, url, user, idToken);
+    else if (url.pathname === '/api/chat') await handleChat(req, res, user.uid);
+    else if (url.pathname === '/api/meter-read') await handleMeterRead(req, res, user.uid);
     else await handleVoice(req, res, user.uid);
   } catch (error) {
     const status = Number(error?.status || 502);
@@ -552,12 +953,12 @@ const server = createServer(async (req, res) => {
         ? 'الموديل مشغول حالياً. حاول بعد لحظات.'
         : status === 400
           ? 'الطلب غير صالح عند الموديل.'
-          : 'تعذر الوصول للموديل الآن. حاول تاني.';
+          : 'تعذر الوصول للخدمة الآن. حاول تاني.';
     console.error('[aqart-ai] request failed', status, String(error?.message || error).slice(0, 300));
-    if (!res.headersSent) fail(res, status >= 500 ? 502 : status, 'model_error', message);
+    if (!res.headersSent) fail(res, status >= 500 ? 502 : status, 'server_error', message);
   }
 });
 
 server.listen(PORT, () => {
-  console.log(`[aqart-ai] listening on ${PORT} · project ${PROJECT_ID} · key ${GEMINI_KEY ? 'set' : 'MISSING'}`);
+  console.log(`[aqart-ai] listening on ${PORT} · project ${PROJECT_ID} · db ${FIRESTORE_DB_ID} · key ${GEMINI_KEY ? 'set' : 'MISSING'}`);
 });

@@ -67,11 +67,12 @@ export function formatCairoDate(isoDate?: string): string {
   if (!match) return isoDate;
   const [, y, m, d] = match;
   const utcMidday = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d), 10, 0, 0));
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     timeZone: CAIRO_TIMEZONE,
     year: 'numeric',
     month: 'long',
     day: 'numeric',
+    numberingSystem: 'latn',
   }).format(utcMidday);
 }
 
@@ -81,11 +82,12 @@ export function formatCairoShortDate(isoDate?: string): string {
   if (!match) return isoDate;
   const [, y, m, d] = match;
   const utcMidday = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d), 10, 0, 0));
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     timeZone: CAIRO_TIMEZONE,
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    numberingSystem: 'latn',
   }).format(utcMidday);
 }
 
@@ -95,44 +97,50 @@ export function formatCairoMonthYear(monthKey?: string): string {
   if (!match) return monthKey;
   const [, y, m] = match;
   const utcMidday = new Date(Date.UTC(Number(y), Number(m) - 1, 15, 10, 0, 0));
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     timeZone: CAIRO_TIMEZONE,
     month: 'long',
     year: 'numeric',
+    numberingSystem: 'latn',
   }).format(utcMidday);
 }
 
 export function formatCairoNowClock(): string {
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     timeZone: CAIRO_TIMEZONE,
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    numberingSystem: 'latn',
   }).format(new Date());
 }
 
 let activeCurrencyCode = 'EGP';
-let activeLocale = 'ar-EG';
+let activeLocale = 'ar-EG-u-nu-latn';
 
 export function setActiveMarketCurrency(currencyCode?: string | null, locale?: string | null): void {
   const cleanCode = String(currencyCode || 'EGP').trim().toUpperCase();
   activeCurrencyCode = /^[A-Z]{3}$/.test(cleanCode) ? cleanCode : 'EGP';
-  const cleanLoc = String(locale || 'ar-EG').trim();
-  activeLocale = cleanLoc.length >= 2 && cleanLoc.length <= 20 ? cleanLoc : 'ar-EG';
+  const cleanLoc = String(locale || 'ar-EG-u-nu-latn').trim();
+  const baseLoc = cleanLoc.length >= 2 && cleanLoc.length <= 24 ? cleanLoc : 'ar-EG-u-nu-latn';
+  activeLocale =
+    baseLoc.startsWith('ar') && !baseLoc.includes('-u-nu-') ? `${baseLoc}-u-nu-latn` : baseLoc;
 }
 
 export function formatEGP(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   if (activeCurrencyCode === 'EGP') {
-    return `${new Intl.NumberFormat('ar-EG', {
+    return `${new Intl.NumberFormat('ar-EG-u-nu-latn', {
       maximumFractionDigits: 0,
+      numberingSystem: 'latn',
     }).format(safe)} ج.م`;
   }
   try {
     return new Intl.NumberFormat(activeLocale, {
       style: 'currency',
       currency: activeCurrencyCode,
+      numberingSystem: 'latn',
       maximumFractionDigits: activeCurrencyCode === 'KWD' || activeCurrencyCode === 'JOD' ? 3 : 2,
     }).format(safe);
   } catch {

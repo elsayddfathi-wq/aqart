@@ -14,7 +14,6 @@ import {
   Save,
   ShieldCheck,
   Smartphone,
-  Terminal,
   Upload,
   User,
 } from 'lucide-react';
@@ -45,7 +44,6 @@ import {
   SUPPORTED_MARKETS,
 } from '../utils/localeConfig';
 import {
-  generateWebhookSecret,
   sanitizeSafeHttpsUrl,
   validateBackupPayloadJson,
 } from '../utils/validation';
@@ -71,6 +69,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onCreateBackupNow,
   onDownloadEmergencyBackup,
 }) => {
+  const [activeTab, setActiveTab] = useState<
+    'general' | 'accounts' | 'reminders' | 'backup' | 'diagnostics'
+  >('general');
   const [form, setForm] = useState<OwnerSettings>(() =>
     settings || buildDefaultOwnerSettings(ownerId, ownerEmail)
   );
@@ -150,6 +151,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       instapayLink: sanitizeSafeHttpsUrl(form.instapayLink),
       reminderSettings: {
         ...form.reminderSettings,
+        channels: {
+          whatsapp: false,
+          sms: false,
+        },
         reminderDaysOfMonth: days,
         reminderHoursCairo: hours,
       },
@@ -224,8 +229,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setRunningSelfTest(false);
     }
   };
-
-  const webhookPlaceholder = `غير متاح — يحتاج خادم استقبال (${ownerId})`;
 
   const handleCopy = async (key: string, val: string) => {
     try {
@@ -417,9 +420,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-5">
+      <nav
+        aria-label="أقسام الإعدادات"
+        className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[rgba(212,175,55,0.18)]"
+      >
+        {(
+          [
+            { id: 'general', label: 'عام' },
+            { id: 'accounts', label: 'حسابات الاستلام' },
+            { id: 'reminders', label: 'التذكيرات' },
+            { id: 'backup', label: 'النسخ الاحتياطي' },
+            { id: 'diagnostics', label: 'تشخيص' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+              activeTab === tab.id
+                ? 'bg-[#D4AF37]/18 text-[#F3DC93] border border-[#D4AF37]/55'
+                : 'text-slate-300 border border-transparent hover:bg-[#11203D]/70 hover:text-white'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      <form
+        onSubmit={handleSave}
+        className={
+          activeTab === 'general' || activeTab === 'accounts' || activeTab === 'reminders'
+            ? 'space-y-5'
+            : 'hidden'
+        }
+      >
         {/* Owner Profile */}
-        <section className="aq-card rounded-2xl p-5 space-y-4">
+        <section className={activeTab === 'general' ? 'aq-card rounded-2xl p-5 space-y-4' : 'hidden'}>
           <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93] border-b border-[rgba(212,175,55,0.2)] pb-3">
             <User className="w-4 h-4 text-[#D4AF37]" />
             <span>بيانات المالك الأساسية والدولة والعملة</span>
@@ -516,7 +554,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
 
         {/* InstaPay & Egyptian Mobile Wallets */}
-        <section className="aq-card rounded-2xl p-5 space-y-4">
+        <section className={activeTab === 'accounts' ? 'aq-card rounded-2xl p-5 space-y-4' : 'hidden'}>
           <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93] border-b border-[rgba(212,175,55,0.2)] pb-3">
             <CreditCard className="w-4 h-4 text-[#D4AF37]" />
             <span>حسابات الاستلام (إنستاباي والمحافظ الإلكترونية)</span>
@@ -616,7 +654,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
 
         {/* Reminders Schedule, Channels & Egyptian Arabic Template */}
-        <section className="aq-card rounded-2xl p-5 space-y-4">
+        <section className={activeTab === 'reminders' ? 'aq-card rounded-2xl p-5 space-y-4' : 'hidden'}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(212,175,55,0.2)] pb-3">
             <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
               <Bell className="w-4 h-4 text-[#D4AF37]" />
@@ -669,7 +707,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {fcmDiag && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-300 bg-[#081224] border border-slate-800 rounded-xl p-3">
               <div>
-                <span className="text-slate-400">مفتاح VAPID: </span>
+                <span className="text-slate-400">مفتاح VAPID (متغيّر Render: <span dir="ltr" className="font-mono text-slate-200">VITE_FIREBASE_VAPID_KEY</span>): </span>
                 <span
                   className={`font-bold ${
                     fcmDiag.vapidStatus === 'configured'
@@ -681,7 +719,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ? 'مضبوط'
                     : fcmDiag.vapidStatus === 'invalid_format'
                       ? 'صيغة غير صالحة'
-                      : 'غير مضاف'}
+                      : 'غير مضاف — أضفه في Render'}
                 </span>
               </div>
               <div>
@@ -827,45 +865,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
               <span>تفعيل التذكيرات التلقائية (تتوقف فور السداد)</span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="flex items-center gap-2 opacity-60 cursor-not-allowed">
               <input
                 type="checkbox"
-                checked={form.reminderSettings.channels?.whatsapp ?? true}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    reminderSettings: {
-                      ...form.reminderSettings,
-                      channels: {
-                        ...(form.reminderSettings.channels || { whatsapp: true, sms: true }),
-                        whatsapp: e.target.checked,
-                      },
-                    },
-                  })
-                }
+                checked={false}
+                disabled
                 className="w-4 h-4 accent-[#D4AF37]"
               />
-              <span>قناة واتساب (Cloud API)</span>
+              <span>قناة واتساب (Cloud API) — غير مفعّل (يحتاج ربط حساب WhatsApp Business)</span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="flex items-center gap-2 opacity-60 cursor-not-allowed">
               <input
                 type="checkbox"
-                checked={form.reminderSettings.channels?.sms ?? true}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    reminderSettings: {
-                      ...form.reminderSettings,
-                      channels: {
-                        ...(form.reminderSettings.channels || { whatsapp: true, sms: true }),
-                        sms: e.target.checked,
-                      },
-                    },
-                  })
-                }
+                checked={false}
+                disabled
                 className="w-4 h-4 accent-[#D4AF37]"
               />
-              <span>قناة رسائل SMS</span>
+              <span>قناة رسائل SMS — غير مفعّل (يحتاج ربط بوابة SMS)</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -898,10 +914,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </form>
 
       {/* Messaging & Paid Services Status (Spark Free Plan) */}
-      <section className="aq-card rounded-2xl p-5 space-y-3">
+      <section className={activeTab === 'reminders' ? 'aq-card rounded-2xl p-5 space-y-3' : 'hidden'}>
         <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93] border-b border-[rgba(212,175,55,0.2)] pb-3">
           <Bell className="w-4 h-4 text-[#D4AF37]" />
-          <span>حالة الخدمات والقنوات الآلية (خطة Spark المجانية)</span>
+          <span>حالة القنوات المتاحة</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3">
@@ -910,94 +926,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
             <div className="font-bold text-white">WhatsApp Business Cloud API</div>
-            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج حساب WhatsApp Business</div>
+            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج ربط حساب WhatsApp Business</div>
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
-            <div className="font-bold text-white">بوابة رسائل SMS والجدولة الآلية</div>
-            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج حساب بوابة SMS</div>
+            <div className="font-bold text-white">بوابة رسائل SMS</div>
+            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج ربط بوابة SMS</div>
           </div>
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
             <div className="font-bold text-white">الوظائف السحابية المجدولة</div>
-            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج خطة مدفوعة (Blaze)</div>
+            <div className="text-amber-300 font-semibold mt-1">غير مفعّل — يحتاج خطة Blaze</div>
           </div>
-          <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
+          <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3">
             <div className="font-bold text-white">مرفقات المستأجرين (بطاقة وعقد)</div>
             <div className="text-emerald-300 font-semibold mt-1">تعمل الآن — تُحفظ في حسابك</div>
           </div>
-          <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3">
-            <div className="font-bold text-white">الذكاء الاصطناعي السحابي وإشعارات الخلفية</div>
-            <div className="text-amber-300 font-semibold mt-1">المساعد الذكي يعمل — إشعارات الخلفية غير مفعّلة</div>
+          <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3">
+            <div className="font-bold text-white">المساعد الذكي وقراءة العدادات</div>
+            <div className="text-emerald-300 font-semibold mt-1">يعمل الآن عبر gemini-2.5-flash</div>
           </div>
         </div>
       </section>
 
-      {/* Android SMS Forwarder Webhook Configuration */}
-      <section className="aq-card rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(212,175,55,0.2)] pb-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
-            <Terminal className="w-4 h-4 text-[#D4AF37]" />
-            <span>ربط تطبيق SMS Forwarder (أندرويد) لتأكيد التحويلات تلقائياً</span>
-          </div>
-          <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-amber-400/35 bg-amber-500/15 text-amber-200">
-            يتفعّل لاحقًا
-          </span>
-        </div>
-
-        <p className="text-xs text-slate-400 leading-relaxed">
-          استقبال رسائل التحويل تلقائياً عبر Webhook: يتفعّل لاحقًا. بيانات الربط والرمز السري محفوظة في حسابك وجاهزة للتفعيل:
-        </p>
-
-        <div className="grid grid-cols-1 gap-3 text-xs">
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#081224] border border-slate-800 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <div className="text-slate-400">معرف الربط (يتفعّل لاحقًا)</div>
-              <div className="font-mono font-bold text-white truncate mt-0.5" dir="ltr">
-                {webhookPlaceholder}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleCopy('url', webhookPlaceholder)}
-              className="h-9 px-3 rounded-lg border border-slate-700 bg-[#0B172F] text-xs font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              {copiedWebhook === 'url' ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5 text-[#D4AF37]" />}
-              <span>{copiedWebhook === 'url' ? 'تم النسخ' : 'نسخ المعرف'}</span>
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#081224] border border-slate-800 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <div className="text-slate-400">الرمز السري (X-Webhook-Secret)</div>
-              <div className="font-mono font-bold text-white truncate mt-0.5" dir="ltr">
-                {form.smsWebhookSecret}
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() =>
-                  setForm((prev) => ({ ...prev, smsWebhookSecret: generateWebhookSecret() }))
-                }
-                title="توليد رمز سري جديد (احفظ الإعدادات بعد التغيير)"
-                className="h-9 px-2.5 rounded-lg border border-slate-700 bg-[#0B172F] text-slate-300 hover:bg-slate-800 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCopy('sec', form.smsWebhookSecret)}
-                className="h-9 px-3 rounded-lg border border-slate-700 bg-[#0B172F] text-xs font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
-              >
-                {copiedWebhook === 'sec' ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5 text-[#D4AF37]" />}
-                <span>{copiedWebhook === 'sec' ? 'تم النسخ' : 'نسخ الرمز'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* In-App Live Self-Test Panel */}
-      <section className="aq-card-gold rounded-2xl p-5 space-y-4">
+      {/* In-App Live Self-Test Panel (Diagnostics tab) */}
+      <section className={activeTab === 'diagnostics' ? 'aq-card-gold rounded-2xl p-5 space-y-4' : 'hidden'}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[rgba(212,175,55,0.2)] pb-3">
           <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
             <Activity className="w-4 h-4 text-[#D4AF37]" />
@@ -1069,7 +1020,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </section>
 
       {/* Multi-Owner Isolation Verification & Rules Display */}
-      <section className="aq-card rounded-2xl p-5 space-y-4">
+      <section className={activeTab === 'diagnostics' ? 'aq-card rounded-2xl p-5 space-y-4' : 'hidden'}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[rgba(212,175,55,0.2)] pb-3">
           <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
             <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
@@ -1139,7 +1090,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </section>
 
       {/* Daily Backups Section */}
-      <section className="aq-card rounded-2xl p-5 space-y-4">
+      <section className={activeTab === 'backup' ? 'aq-card rounded-2xl p-5 space-y-4' : 'hidden'}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[rgba(212,175,55,0.2)] pb-3">
           <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
             <HardDriveDownload className="w-4 h-4 text-[#D4AF37]" />
@@ -1290,7 +1241,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </section>
 
       {/* Immutable Audit Log Section */}
-      <section className="aq-card rounded-2xl p-5 space-y-4">
+      <section className={activeTab === 'diagnostics' ? 'aq-card rounded-2xl p-5 space-y-4' : 'hidden'}>
         <div className="flex items-center justify-between border-b border-[rgba(212,175,55,0.2)] pb-3">
           <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
             <Activity className="w-4 h-4 text-[#D4AF37]" />

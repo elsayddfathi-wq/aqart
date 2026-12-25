@@ -137,9 +137,9 @@ export const PublicListingPage: React.FC<{ token: string }> = ({ token }) => {
       <MarketShell>
         <div className="mx-auto mt-16 max-w-md px-4 text-center">
           <Building2 className="mx-auto h-12 w-12 text-amber-400/70" />
-          <h1 className="mt-4 text-xl font-bold">الوحدة دي مش متاحة</h1>
+          <h1 className="mt-4 text-xl font-bold font-display">الوحدة غير متاحة</h1>
           <p className="mt-2 text-sm text-slate-400">
-            يمكن صاحبها شالها أو الرابط قديم. جرّب تبحث عن وحدات تانية في نفس المنطقة.
+            الرابط غير صحيح أو تم إيقاف الإعلان. يمكنك البحث عن وحدات متاحة أخرى.
           </p>
           <a href="/search" className={`${primaryButton} mt-6`}>
             ابحث عن وحدات

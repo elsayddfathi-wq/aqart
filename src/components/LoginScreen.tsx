@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import {
   CheckCircle2,
-  Globe,
   KeyRound,
 } from 'lucide-react';
 import { auth } from '../firebase';
@@ -12,7 +11,7 @@ import { PWAInstallButton } from './PWAControls';
 import heroCairoImg from '../assets/images/aqarati_cairo_architecture_1796148920154.jpg';
 
 export const LoginScreen: React.FC = () => {
-  const { lang, toggleLang, t } = useI18n();
+  const { lang, t } = useI18n();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -62,14 +61,6 @@ export const LoginScreen: React.FC = () => {
           <AqaratiLogo size="md" lang={lang} subtitle={t('brandTagline')} />
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleLang}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-amber-200 border border-amber-400/25 bg-[#0D1930] hover:bg-[#132446] rounded-lg transition-colors cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>{t('langSwitchLabel')}</span>
-            </button>
             <PWAInstallButton variant="compact" />
           </div>
         </div>
@@ -88,18 +79,18 @@ export const LoginScreen: React.FC = () => {
             </p>
           </div>
 
-          <div className="aq-card rounded-2xl p-4 space-y-2.5 text-xs text-slate-200">
+          <div className="aq-card rounded-2xl p-4 space-y-2.5 text-[13px] text-slate-200">
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              <span>حساب مستقل تماماً لكل مالك (أو فرد من العائلة) ومعزول بقواعد Firestore</span>
+              <span>حساب معزول بالكامل لكل مالك عبر تسجيل دخول Google وقواعد Firestore</span>
             </div>
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              <span>روابط دفع مباشرة للمستأجرين بإنستاباي والمحافظ الإلكترونية</span>
+              <span>تذكير عبر رابط wa.me تفتحه وتضغط إرسال بنفسك (بدون إرسال تلقائي)</span>
             </div>
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              <span>تذكير واتساب بضغطة واحدة لكل مستأجر وتقارير Excel بالعربية ونسخ احتياطي آمن</span>
+              <span>تقارير Excel شهرية بالعربية وروابط دفع بإنستاباي والمحافظ الإلكترونية</span>
             </div>
           </div>
 

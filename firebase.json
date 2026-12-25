@@ -45,5 +45,8 @@
   "firestore": {
     "database": "ai-studio-a8b566f2-3ea6-4818-9255-204dd762dfdf",
     "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
   }
 }

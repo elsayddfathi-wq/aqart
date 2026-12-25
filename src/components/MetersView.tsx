@@ -15,7 +15,7 @@ import {
 import { Building, MeterKind, MeterReading, Unit } from '../types';
 import { formatCairoMonthYear, getCairoDateParts, getCairoPreviousMonthKey } from '../utils/cairoTime';
 import { compressImageToBase64 } from '../utils/validation';
-import { extractMeterReadingWithAI } from '../services/messagingClient';
+import { aiReadMeterPhoto } from '../services/aiBackend';
 import { deleteMeterReading, saveMeterReading } from '../services/firestoreService';
 
 interface MetersViewProps {
@@ -147,22 +147,32 @@ export const MetersView: React.FC<MetersViewProps> = ({
     if (!file) return;
     setAnalyzing(true);
     setErrorMsg('');
+    setAiStatus('');
+    setAiConfidence(null);
     try {
-      const { dataUrl, mimeType } = await compressImageToBase64(file, 960, 0.78);
+      const { dataUrl } = await compressImageToBase64(file, 960, 0.78);
       setPhotoUrl(dataUrl);
-      const res = await extractMeterReadingWithAI({
-        imageBase64: dataUrl,
-        mimeType,
-        meterType,
-        previousReading,
-      });
-      if (res.reading > 0) {
+      const res = await aiReadMeterPhoto(
+        dataUrl,
+        meterType === 'water' ? 'water' : 'electric'
+      );
+      if (typeof res.reading === 'number' && res.reading >= 0) {
         setCurrentReading(res.reading);
       }
-      setAiConfidence(res.confidence > 0 ? res.confidence : null);
-      setAiStatus(res.notesArabic);
+      const confScore = res.confidence === 'high' ? 0.92 : res.confidence === 'medium' ? 0.65 : 0.35;
+      setAiConfidence(confScore);
+      setAiStatus(
+        res.notesArabic ||
+          (res.reading !== null
+            ? `تمت قراءة الرقم ${res.reading} من الصورة — تأكد منه قبل الحفظ.`
+            : 'تعذر تمييز الرقم بوضوح من الصورة. أدخله يدوياً.')
+      );
     } catch (err) {
-      setAiStatus(err instanceof Error ? err.message : 'تعذر تحميل الصورة، أدخل القراءة يدوياً.');
+      setAiStatus(
+        err instanceof Error
+          ? `تم حفظ الصورة كمرفق. (${err.message})`
+          : 'تم حفظ الصورة كمرفق. أدخل القراءة يدوياً.'
+      );
     } finally {
       setAnalyzing(false);
     }
@@ -318,7 +328,7 @@ export const MetersView: React.FC<MetersViewProps> = ({
       <section className="aq-card rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold text-white">مقارنة الاستهلاك الشهري (آخر ٦ أشهر)</h2>
+            <h2 className="text-sm font-bold text-white">مقارنة الاستهلاك الشهري (آخر 6 أشهر)</h2>
             <p className="text-xs text-slate-400 mt-0.5">
               إجمالي استهلاك الكهرباء (ك.و.س) والمياه (م³) للوحدات المفلترة
             </p>
@@ -464,8 +474,8 @@ export const MetersView: React.FC<MetersViewProps> = ({
             <div className="flex items-center justify-between px-5 py-4 border-b border-[rgba(212,175,55,0.2)]">
               <div>
                 <h3 className="text-base font-bold text-[#F3DC93]">تسجيل قراءة عداد</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  أرفق صورة العداد وأدخل القراءة الحالية (القراءة التلقائية بالذكاء الاصطناعي: يتفعّل لاحقًا)
+                <p className="text-[13px] text-slate-400 mt-0.5">
+                  صوّر العداد ليتم قراءة الرقم عبر خادم Gemini، وتأكد منه قبل الحفظ
                 </p>
               </div>
               <button
@@ -523,7 +533,7 @@ export const MetersView: React.FC<MetersViewProps> = ({
               <div className="rounded-xl border border-dashed border-[rgba(212,175,55,0.45)] bg-[rgba(212,175,55,0.06)] p-4 space-y-2.5">
                 <label className="flex items-center justify-center gap-2 h-11 rounded-xl bg-[#081224] border border-[rgba(212,175,55,0.3)] text-xs sm:text-sm font-bold text-[#F3DC93] hover:bg-[#0D1930] cursor-pointer px-3 text-center">
                   <Camera className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                  <span>{analyzing ? 'جاري تجهيز الصورة...' : 'التقاط أو رفع صورة العداد (القراءة التلقائية: يتفعّل لاحقًا)'}</span>
+                  <span>{analyzing ? 'جاري قراءة صورة العداد...' : 'التقاط أو رفع صورة العداد للقراءة'}</span>
                   <input
                     type="file"
                     accept="image/*"

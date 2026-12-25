@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { getAuth } from 'firebase/auth';
 import {
   doc,
@@ -7,6 +8,7 @@ import {
   getFirestore,
   initializeFirestore,
 } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const LONG_POLLING_SESSION_KEY = 'aqarati_firestore_long_polling';
@@ -21,6 +23,33 @@ function shouldUseDiagnosedLongPolling(): boolean {
 }
 
 const app = initializeApp(firebaseConfig);
+
+let appCheckInitialized = false;
+if (typeof window !== 'undefined') {
+  const host = window.location.hostname;
+  const isLocal = host === 'localhost' || host === '127.0.0.1';
+  const siteKey = String((import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined) || '').trim();
+  if (siteKey) {
+    if (isLocal) {
+      const debugToken = String(
+        (import.meta.env.VITE_APPCHECK_DEBUG_TOKEN as string | undefined) || 'true'
+      ).trim();
+      (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+        debugToken === 'true' ? true : debugToken;
+    }
+    try {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(siteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+      appCheckInitialized = true;
+    } catch (err) {
+      console.warn('[AppCheck] init skipped:', err instanceof Error ? err.message : String(err));
+    }
+  } else if (isLocal) {
+    (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+  }
+}
 
 function initFirestoreClient() {
   const useLongPolling = shouldUseDiagnosedLongPolling();
@@ -44,6 +73,8 @@ function initFirestoreClient() {
 
 export const db = initFirestoreClient();
 export const auth = getAuth(app);
+export const storage = getStorage(app);
+export const isAppCheckActive = () => appCheckInitialized;
 export { app, firebaseConfig };
 
 export type FirestoreConnectionStatus = 'checking' | 'connected' | 'offline' | 'error';

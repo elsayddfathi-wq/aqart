@@ -13,7 +13,6 @@ import {
   DoorOpen,
   FileText,
   Gauge,
-  Globe,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -78,6 +77,8 @@ import {
 import { I18nProvider, TranslationKeys, useI18n } from './utils/i18n';
 import { saveAutoLocalBackup } from './utils/localBackup';
 import { showCairoNotification, subscribeForegroundFcmMessages } from './utils/pwa';
+import { sanitizeOwnerName, needsFirstRunSetup } from './utils/ownerIdentity';
+import { useOnlineStatus } from './utils/pwa';
 import { AIWorkforceView } from './components/AIWorkforceView';
 import { AqaratiLogo } from './components/AqaratiLogo';
 import { AssistantDrawer } from './components/AssistantDrawer';
@@ -86,6 +87,7 @@ import { CalendarView } from './components/CalendarView';
 import { CollectionGridView } from './components/CollectionGridView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FirstRunSetup } from './components/FirstRunSetup';
 import { LoginScreen } from './components/LoginScreen';
 import { MaintenanceView } from './components/MaintenanceView';
 import { MarketingView } from './components/MarketingView';
@@ -188,7 +190,8 @@ function AppContent() {
 }
 
 function AuthenticatedOwnerApp() {
-  const { lang, isRtl, toggleLang, t } = useI18n();
+  const { lang, isRtl, t } = useI18n();
+  const isOnline = useOnlineStatus();
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -228,6 +231,8 @@ function AuthenticatedOwnerApp() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [dailyBackups, setDailyBackups] = useState<DailyBackup[]>([]);
   const [backupsLoaded, setBackupsLoaded] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<string>('');
   const [dataLoading, setDataLoading] = useState(true);
   const [reconnectSeq, setReconnectSeq] = useState(0);
   const prevConnStatusRef = useRef<string>('checking');
@@ -248,6 +253,8 @@ function AuthenticatedOwnerApp() {
           setReadNotifs(parsed as Record<string, boolean>);
         }
       }
+      const syncStamp = window.localStorage.getItem(`aqarati_last_sync_v1_${user.uid}`);
+      if (syncStamp) setLastSyncAt(syncStamp);
     } catch {
       setReadNotifs({});
     }
@@ -347,6 +354,8 @@ function AuthenticatedOwnerApp() {
         setAuditLogs([]);
         setDailyBackups([]);
         setBackupsLoaded(false);
+        setSettingsLoaded(false);
+        setLastSyncAt('');
         setSelectedTenantId(null);
         setAssistantOpen(false);
         setPrefilledAssistantCmd('');
@@ -408,9 +417,15 @@ function AuthenticatedOwnerApp() {
         markFirestoreConnected();
         if (snap.exists()) {
           setSettings(snap.data() as OwnerSettings);
+        } else {
+          setSettings(null);
         }
+        setSettingsLoaded(true);
       },
-      (err) => handleListenerError(err, OperationType.GET, `owners/${uid}`)
+      (err) => {
+        setSettingsLoaded(true);
+        handleListenerError(err, OperationType.GET, `owners/${uid}`);
+      }
     );
 
     const unsubBuildings = onSnapshot(
@@ -419,6 +434,13 @@ function AuthenticatedOwnerApp() {
         markFirestoreConnected();
         setBuildings(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Building, 'id'>) })));
         setDataLoading(false);
+        const ts = new Date().toISOString();
+        setLastSyncAt(ts);
+        try {
+          window.localStorage.setItem(`aqarati_last_sync_v1_${uid}`, ts);
+        } catch {
+          // ignore storage quota errors
+        }
       },
       (err) => handleListenerError(err, OperationType.LIST, 'buildings')
     );
@@ -1062,6 +1084,21 @@ function AuthenticatedOwnerApp() {
     );
   }
 
+  // Block dashboard until first-run setup (real owner name, phone, >=1 receiving account) is saved
+  if (settingsLoaded && isOnline && needsFirstRunSetup(settings)) {
+    return (
+      <>
+        <FirstRunSetup
+          ownerId={user.uid}
+          ownerEmail={user.email || ''}
+          initialSettings={settings}
+          onComplete={() => {}}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
   const handleOpenTenant = (tenantId: string) => {
     setSelectedTenantId(tenantId);
   };
@@ -1079,7 +1116,7 @@ function AuthenticatedOwnerApp() {
   };
 
   const isMoreTabActive = MOBILE_MORE_TABS.some((tab) => tab.id === activeTab) && !selectedTenantId;
-  const ownerDisplayName = settings?.name || user.displayName || (lang === 'en' ? 'Owner' : 'المالك');
+  const ownerDisplayName = sanitizeOwnerName(settings?.name || user.displayName, 'المالك');
 
   return (
     <div
@@ -1156,8 +1193,9 @@ function AuthenticatedOwnerApp() {
             <button
               type="button"
               onClick={() => signOut(auth)}
+              aria-label={t('signOut')}
               title={t('signOut')}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-red-500/15 hover:text-red-300 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-red-500/15 hover:text-red-300 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -1233,15 +1271,6 @@ function AuthenticatedOwnerApp() {
 
           {/* Right Action Cluster */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={toggleLang}
-              title={lang === 'ar' ? 'Switch to English' : 'التبديل للعربية'}
-              className="h-9 px-3 rounded-xl border border-amber-400/25 bg-[#0D1A33] text-xs font-bold text-amber-100 hover:border-amber-300/60 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>{t('langSwitchLabel')}</span>
-            </button>
 
             <button
               type="button"
@@ -1390,37 +1419,53 @@ function AuthenticatedOwnerApp() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={toggleLang}
-              className="h-8 px-2 rounded-lg border border-amber-400/25 bg-[#0D1A33] text-[11px] font-bold text-amber-100 cursor-pointer"
-            >
-              {t('langSwitchLabel')}
-            </button>
-            <button
-              type="button"
               onClick={() => setAssistantOpen(true)}
-              className="h-8 px-2.5 rounded-lg border border-amber-400/35 bg-[#10203D] text-[#F3DC93] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              aria-label="فتح المساعد الذكي"
+              className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl border border-amber-400/35 bg-[#10203D] text-[#F3DC93] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>{lang === 'en' ? 'AI' : 'المساعد'}</span>
+              <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+              <span className="hidden min-[380px]:inline">المساعد</span>
             </button>
-            <div className="hidden min-[430px]:inline-flex">
-              <PWAInstallButton variant="compact" />
-            </div>
             <button
               type="button"
               onClick={() => handleSwitchTab('settings')}
-              className="h-8 text-xs font-semibold text-amber-100 px-1.5 rounded-lg border border-amber-400/25 bg-[#0D1A33] truncate max-w-[96px] cursor-pointer shrink-0"
+              aria-label="الإعدادات والحساب"
+              className="min-h-[44px] min-w-[44px] text-xs font-semibold text-amber-100 px-1.5 rounded-xl border border-amber-400/25 bg-[#0D1A33] truncate max-w-[96px] cursor-pointer shrink-0 flex items-center justify-center"
             >
               <span className="hidden sm:inline">{ownerDisplayName}</span>
-              <span className="sm:hidden w-5 h-5 rounded-md bg-gradient-to-br from-[#F3DC93] to-[#D4AF37] text-[#071124] text-[11px] font-extrabold inline-flex items-center justify-center">
+              <span className="sm:hidden w-6 h-6 rounded-md bg-gradient-to-br from-[#F3DC93] to-[#D4AF37] text-[#071124] text-xs font-extrabold inline-flex items-center justify-center">
                 {ownerDisplayName.slice(0, 1)}
               </span>
             </button>
           </div>
         </header>
 
+        {/* Prominent Phone PWA Install Strip (when installable) */}
+        <div className="no-print lg:hidden px-3.5 pt-2.5">
+          <PWAInstallButton variant="full" />
+        </div>
+
+        {/* Offline Cache Stamp Banner */}
+        {!isOnline && (
+          <div className="no-print mx-3.5 sm:mx-6 lg:mx-7 mt-3 rounded-xl border border-amber-400/40 bg-amber-500/12 px-4 py-2.5 text-[13px] font-semibold text-amber-100 flex items-center justify-between gap-2">
+            <span>أنت الآن غير متصل بالإنترنت — تُعرض آخر بيانات محفوظة</span>
+            {lastSyncAt && (
+              <span className="text-xs text-amber-200 font-mono tabular-nums whitespace-nowrap" dir="ltr">
+                آخر تحديث:{' '}
+                {new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+                  numberingSystem: 'latn',
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }).format(new Date(lastSyncAt))}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Viewport Container */}
-        <main className="flex-1 max-w-[1400px] w-full mx-auto px-3.5 sm:px-6 lg:px-7 py-5 sm:py-6 pb-24 lg:pb-12">
+        <main className="flex-1 max-w-[1400px] w-full mx-auto px-3.5 sm:px-6 lg:px-7 py-5 sm:py-6 pb-28 lg:pb-12">
           {dataLoading && buildings.length === 0 ? (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((i) => (
@@ -1657,8 +1702,9 @@ function AuthenticatedOwnerApp() {
               <span className="text-sm font-bold text-[#F3DC93]">{t('moreSections')}</span>
               <button
                 type="button"
+                aria-label="إغلاق القائمة"
                 onClick={() => setMobileMoreOpen(false)}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:bg-[#132547]"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-[#132547]"
               >
                 <X className="w-5 h-5" />
               </button>

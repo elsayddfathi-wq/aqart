@@ -282,9 +282,9 @@ service cloud.firestore {
         && isValidString(data.fileName, 0, 200)
         && isValidString(data.mimeType, 1, 80)
         && data.dataUrl is string
-        && data.dataUrl.size() > 20
+        && data.dataUrl.size() > 10
         && data.dataUrl.size() <= 950000
-        && data.dataUrl[0:5] == 'data:'
+        && (data.dataUrl[0:5] == 'data:' || data.dataUrl.matches('^https://[^\\s]+$'))
         && data.sizeBytes is int
         && data.sizeBytes >= 0
         && data.sizeBytes <= 20000000

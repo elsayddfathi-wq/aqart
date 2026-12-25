@@ -101,9 +101,10 @@ interface CollectionGridViewProps {
 }
 
 function formatCompactMoney(val: number): string {
-  return new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 0 }).format(
-    Math.round(val || 0)
-  );
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
+    numberingSystem: 'latn',
+    maximumFractionDigits: 0,
+  }).format(Math.round(val || 0));
 }
 
 export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
@@ -495,7 +496,7 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
   const formatCellForExport = (cell: GridCellData): string => {
     if (!cell.visible) return '—';
     if (cell.rawStatus === 'vacant') {
-      return cell.inContract && cell.isFutureMonth ? 'قادم' : 'لا يوجد عقد';
+      return cell.inContract && cell.isFutureMonth ? 'قادم' : '—';
     }
     if (cell.rawStatus === 'paid') {
       return `${Math.round(cell.collected)} (مدفوع)`;
@@ -716,7 +717,7 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-sm bg-[#081224] border border-slate-600 inline-block" />
-            لا يوجد عقد / شاغر / قادم
+            — (شاغر / خارج العقد) / قادم
           </span>
         </div>
       </section>
@@ -827,8 +828,8 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
                                 </span>
                               </button>
                             ) : (
-                              <div className="w-full h-12 rounded-lg border border-slate-800/80 bg-[#081224]/60 text-slate-500 flex items-center justify-center text-[10px]">
-                                لا يوجد عقد
+                              <div className="w-full h-12 rounded-lg border border-slate-800/80 bg-[#081224]/60 text-slate-500 flex items-center justify-center text-sm font-mono">
+                                —
                               </div>
                             )}
                           </td>

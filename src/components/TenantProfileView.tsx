@@ -288,9 +288,7 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
     try {
       const url = buildPublicPaymentUrl(primaryInvoice.paymentToken);
       await navigator.clipboard.writeText(url).catch(() => {});
-      setActionToast(
-        'تم نسخ رابط الدفع! استخدم «ابعت على واتساب» للإرسال المباشر (الإرسال الآلي API/SMS: يتفعّل لاحقًا).'
-      );
+      setActionToast('تم نسخ رابط الدفع. استخدم «ابعت على واتساب» للإرسال المباشر للمستأجر.');
       setTimeout(() => setActionToast(''), 5000);
     } finally {
       setSendingPayLink(false);
@@ -849,12 +847,12 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
               سجل الرسائل والتذكيرات ({tenantLogs.length})
             </h2>
           </div>
-          <span className="text-xs text-slate-400">واتساب API و SMS (يتفعّل لاحقًا)</span>
+          <span className="text-[13px] text-slate-400">سجل الرسائل الموثقة</span>
         </div>
 
         {tenantLogs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">
-            الإرسال الآلي (WhatsApp Business API / SMS) يتفعّل لاحقًا — استخدم زر «ابعت على واتساب» أعلاه للإرسال الفوري.
+          <div className="p-8 text-center text-[13px] text-slate-400">
+            لا توجد رسائل مسجلة بعد. استخدم زر «ابعت على واتساب» أعلاه لفتح المحادثة مباشرة.
           </div>
         ) : (
           <div className="divide-y divide-slate-800">

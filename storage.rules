@@ -1,0 +1,33 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Owner-scoped tenant documents (ID photos and contracts).
+    match /owners/{ownerId}/tenants/{tenantId}/{fileName} {
+      allow read, delete: if request.auth != null && request.auth.uid == ownerId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == ownerId
+        && request.resource.size <= 5 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    // Tenant payment receipts uploaded from /pay/:token (bounded image/PDF).
+    match /paymentProofs/{paymentToken}/{fileName} {
+      allow read: if request.auth != null;
+      allow create: if paymentToken.matches('^pay_[a-zA-Z0-9_-]{8,128}$')
+        && request.resource.size <= 5 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*')
+          || request.resource.contentType == 'application/pdf'
+        );
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

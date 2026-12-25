@@ -35,7 +35,7 @@ import {
   Tenant,
   Unit,
 } from '../types';
-import { aiChat, aiTranscribe, AI_BACKEND_URL, WireMessage } from '../services/aiBackend';
+import { aiChatStream, aiTranscribe, AI_BACKEND_URL, WireMessage } from '../services/aiBackend';
 import {
   buildPortfolioContext,
   describeToolCall,
@@ -224,7 +224,6 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
     ]
   );
 
-  const activeEmployeeCount = aiEmployees.length > 0 ? aiEmployees.filter((e) => e.enabled).length : 9;
   const duesRows = useMemo(
     () =>
       invoices
@@ -288,21 +287,29 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
     );
   };
 
-  /** Runs the model <-> tools loop until a final answer or a write that needs confirmation. */
+  /** Runs the model <-> tools loop streaming words progressively as they arrive. */
   const runModelLoop = async (messageId: string) => {
     for (let step = 0; step < 5; step += 1) {
+      let streamed = '';
       let result;
       try {
-        result = await aiChat({
+        result = await aiChatStream({
           messages: wireRef.current,
           mode: 'assistant',
           context: buildPortfolioContext(portfolio),
+          onDelta: (chunk) => {
+            streamed += chunk;
+            patchMessage(messageId, { text: streamed });
+          },
         });
       } catch (err) {
-        setBackendNote(err instanceof Error ? err.message : 'تعذر الوصول لخدمة الذكاء الاصطناعي.');
-        appendAssistant(
-          'مش قادر أوصل لخدمة الذكاء الاصطناعي دلوقتي. اتأكد من الاتصال وحاول تاني، أو افتح صفحة الفريق لمتابعة الحالة.'
-        );
+        const msg = err instanceof Error ? err.message : 'تعذر الوصول لخدمة الذكاء الاصطناعي.';
+        setBackendNote(msg);
+        patchMessage(messageId, {
+          text:
+            streamed.trim() ||
+            'مش قادر أوصل لخدمة الذكاء الاصطناعي دلوقتي. اتأكد من الاتصال وحاول تاني، أو افتح صفحة الفريق لمتابعة الحالة.',
+        });
         setLoading(false);
         return;
       }
@@ -318,22 +325,29 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
         }
 
         if (writeCall) {
-          patchMessage(messageId, { pendingCall: writeCall, actionStatus: 'pending' });
+          patchMessage(messageId, {
+            text: streamed.trim() || 'محتاج تأكيدك قبل تنفيذ العملية:',
+            pendingCall: writeCall,
+            actionStatus: 'pending',
+            model: result.model,
+          });
           setLoading(false);
           return;
         }
         continue;
       }
 
-      const reply = result.reply.trim() || 'تمام، خلصت.';
+      const reply = (streamed || result.reply).trim() || 'تمام، خلصت.';
       wireRef.current.push({ role: 'assistant', text: reply });
-      appendAssistant(reply, result.model);
+      patchMessage(messageId, { text: reply, model: result.model });
       speakArabic(reply, voiceOut);
       setLoading(false);
       return;
     }
 
-    appendAssistant('الطلب محتاج تفصيل أكتر. جرّب تصيغه أبسط أو على خطوة واحدة.');
+    patchMessage(messageId, {
+      text: 'الطلب محتاج تفصيل أكتر. جرّب تصيغه أبسط أو على خطوة واحدة.',
+    });
     setLoading(false);
   };
 
@@ -522,8 +536,8 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-100 truncate">مساعد عقاراتي الذكي</h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                موديل حقيقي · بياناتك من حسابك · {activeEmployeeCount}/9 موظفين مفعلين
+              <p className="text-[13px] text-slate-400 truncate">
+                gemini-2.5-flash · بث فوري · بياناتك من حسابك
               </p>
             </div>
           </div>
@@ -532,18 +546,20 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
             <button
               type="button"
               onClick={() => setVoiceOut((prev) => !prev)}
+              aria-label={voiceOut ? 'إيقاف الرد الصوتي' : 'تشغيل الرد الصوتي'}
               title={voiceOut ? 'إيقاف الرد الصوتي' : 'تشغيل الرد الصوتي'}
-              className="h-8 px-2 rounded-lg border border-amber-400/30 bg-[#10203D] text-[11px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg border border-amber-400/30 bg-[#10203D] text-[13px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center justify-center cursor-pointer"
             >
-              {voiceOut ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              {voiceOut ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
             </button>
             <button
               type="button"
               onClick={() => downloadDuesCsv(duesRows)}
+              aria-label="تصدير المتأخرات CSV"
               title="تصدير المتأخرات CSV"
-              className="h-8 px-2 rounded-lg border border-amber-400/30 bg-[#10203D] text-[11px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-lg border border-amber-400/30 bg-[#10203D] text-[13px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center justify-center cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-4 h-4" />
             </button>
             {onNavigateTab && (
               <button
@@ -552,7 +568,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
                   onClose();
                   onNavigateTab('ai_workforce');
                 }}
-                className="h-8 px-2.5 rounded-lg border border-amber-400/30 bg-[#10203D] text-[11px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg border border-amber-400/30 bg-[#10203D] text-[13px] font-bold text-[#F3DC93] hover:bg-[#162C54] inline-flex items-center gap-1 cursor-pointer"
               >
                 <Users className="w-3.5 h-3.5 text-[#D4AF37]" />
                 <span>الفريق</span>
@@ -561,7 +577,8 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              aria-label="إغلاق المساعد"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -714,6 +731,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
           <button
             type="button"
             onClick={handleToggleVoice}
+            aria-label={isListening || isRecording ? 'إيقاف الميكروفون' : 'إدخال صوتي'}
             title={isListening || isRecording ? 'إيقاف الميكروفون' : 'إدخال صوتي'}
             className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 border transition-colors cursor-pointer ${
               isListening || isRecording
@@ -728,6 +746,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
             type="button"
             onClick={() => void startServerRecording()}
             disabled={isRecording || loading}
+            aria-label="تسجيل صوتي وتفريغه على الخادم"
             title="تسجيل صوتي وتفريغه على الخادم"
             className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 border border-amber-400/30 bg-[#0F1D36] text-[#F3DC93] hover:bg-[#172C52] disabled:opacity-50 cursor-pointer"
           >
@@ -745,6 +764,7 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
           <button
             type="submit"
             disabled={loading || !input.trim()}
+            aria-label="إرسال الطلب"
             className="h-11 px-4 rounded-xl aq-btn-gold disabled:opacity-50 flex items-center justify-center cursor-pointer"
           >
             <Send className="w-4 h-4" />

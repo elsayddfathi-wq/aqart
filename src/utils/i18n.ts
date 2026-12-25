@@ -122,13 +122,7 @@ const I18nContext = createContext<I18nContextValue>({
 });
 
 function getInitialLang(): AppLang {
-  if (typeof window === 'undefined') return 'ar';
-  try {
-    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
-    return saved === 'en' ? 'en' : 'ar';
-  } catch {
-    return 'ar';
-  }
+  return 'ar';
 }
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -136,11 +130,11 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
-      document.documentElement.lang = lang === 'en' ? 'en' : 'ar-EG';
+      document.documentElement.dir = 'rtl';
+      document.documentElement.lang = 'ar-EG-u-nu-latn';
     }
     try {
-      window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+      window.localStorage.setItem(LANG_STORAGE_KEY, 'ar');
     } catch {
       // ignore storage quota errors
     }
@@ -148,13 +142,13 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const value = useMemo<I18nContextValue>(
     () => ({
-      lang,
-      isRtl: lang === 'ar',
-      setLang: setLangState,
-      toggleLang: () => setLangState((prev) => (prev === 'ar' ? 'en' : 'ar')),
-      t: (key) => MESSAGES[lang][key] || MESSAGES.ar[key],
+      lang: 'ar',
+      isRtl: true,
+      setLang: () => setLangState('ar'),
+      toggleLang: () => setLangState('ar'),
+      t: (key) => MESSAGES.ar[key],
     }),
-    [lang]
+    []
   );
 
   return React.createElement(I18nContext.Provider, { value }, children);

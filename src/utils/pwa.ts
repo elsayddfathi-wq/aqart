@@ -250,7 +250,7 @@ export async function requestWebPushPermission(ownerId: string): Promise<WebPush
         status: 'invalid_vapid',
         errorCode: 'invalid-vapid-key',
         message:
-          'تم تفعيل الإشعارات المحلية وتسجيل Service Worker، لكن قيمة VITE_FIREBASE_VAPID_KEY غير صالحة (يجب أن تكون مفتاح Web Push العام بصيغة Base64URL يبدأ بـ B من Firebase Console).',
+          'تم تفعيل الإشعارات المحلية وتسجيل Service Worker، لكن قيمة VITE_FIREBASE_VAPID_KEY غير صالحة (يجب أن تكون مفتاح Web Push العام بصيغة Base64URL يبدأ بـ B من Firebase Console، ومضبوطة في متغيرات Render).',
       };
     }
     return {
@@ -259,7 +259,7 @@ export async function requestWebPushPermission(ownerId: string): Promise<WebPush
       status: 'missing_vapid',
       errorCode: 'missing-vapid-key',
       message:
-        'تم تفعيل إشعارات المتصفح المحلية وتسجيل Service Worker بنجاح، لكن مفتاح VITE_FIREBASE_VAPID_KEY غير موجود. أضفه من Firebase Console ثم أعد البناء لإصدار رمز FCM.',
+        'تم تفعيل إشعارات المتصفح المحلية وتسجيل Service Worker بنجاح، لكن متغيّر VITE_FIREBASE_VAPID_KEY غير مضاف في إعدادات Render. أضفه من Firebase Console (Cloud Messaging → Web Push certificates) ثم أعد البناء.',
     };
   }
 

@@ -193,14 +193,44 @@ export const PublicSearchPage: React.FC = () => {
           {loading ? 'بنجهّز النتائج…' : `${results.length} وحدة متاحة الآن`}
         </p>
 
-        <div className="mt-4 hidden gap-4 lg:grid lg:grid-cols-[280px_1fr]">
-          <aside className="h-fit rounded-2xl border border-white/10 bg-[#0d1930] p-4">
-            <p className="mb-3 flex items-center gap-2 text-[14px] font-bold text-slate-100">
-              <SlidersHorizontal className="h-4 w-4 text-amber-400" /> الفلاتر
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]">
+          <aside className="hidden h-fit rounded-2xl border border-white/10 bg-[#0d1930] p-4 lg:block">
+            <p className="mb-3 flex items-center justify-between text-[14px] font-bold text-slate-100">
+              <span className="inline-flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-amber-400" /> الفلاتر
+              </span>
+              {activeCount > 0 && (
+                <span className="font-mono text-[13px] text-amber-300">
+                  نشط: {activeCount}
+                </span>
+              )}
             </p>
             {filterBody}
           </aside>
+
           <div>
+            <div className="mb-3 flex items-center gap-2 lg:hidden">
+              <button type="button" onClick={() => setSheetOpen(true)} className={`${primaryButton} min-h-[44px] w-auto flex-1 py-2.5`}>
+                <Filter className="h-4 w-4" /> فلاتر {activeCount > 0 ? `(${activeCount})` : ''}
+              </button>
+              <a href="/market" className="min-h-[44px] inline-flex items-center rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-[13px] font-semibold">
+                انشر وحدة
+              </a>
+            </div>
+
+            {activeCount > 0 && (
+              <div className="mb-3 flex items-center justify-between rounded-xl border border-amber-400/20 bg-amber-500/5 px-3.5 py-2 text-[13px] text-amber-200">
+                <span className="font-mono">فلاتر نشطة: {activeCount}</span>
+                <button
+                  type="button"
+                  onClick={() => setFilters({ ...emptyFilters })}
+                  className="font-bold text-[#F3DC93] hover:underline cursor-pointer"
+                >
+                  امسح الفلاتر
+                </button>
+              </div>
+            )}
+
             {loading ? (
               <div className="flex h-64 items-center justify-center text-slate-400">
                 <Loader2 className="h-6 w-6 animate-spin" />
@@ -214,42 +244,20 @@ export const PublicSearchPage: React.FC = () => {
                 ))}
               </div>
             ) : (
-              <div className="rounded-2xl border border-white/10 bg-[#0d1930] p-10 text-center">
+              <div className="rounded-2xl border border-white/10 bg-[#0d1930] p-10 text-center space-y-3">
                 <Search className="mx-auto h-8 w-8 text-amber-400/70" />
-                <p className="mt-3 font-bold text-slate-100">مفيش نتائج بالفلاتر دي</p>
-                <p className="mt-1 text-[13px] text-slate-400">وسّع النطاق أو غيّر المحافظة.</p>
+                <p className="font-bold text-slate-100">لا توجد نتائج مطابقة للفلاتر الحالية</p>
+                <p className="text-[13px] text-slate-400">امسح الفلاتر أو غيّر المحافظة والسعر لعرض وحدات أخرى.</p>
+                <button
+                  type="button"
+                  onClick={() => setFilters({ ...emptyFilters })}
+                  className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-amber-400/40 bg-amber-400/10 px-5 py-2 text-[13px] font-bold text-[#F3DC93] hover:bg-amber-400/20 cursor-pointer"
+                >
+                  امسح الفلاتر
+                </button>
               </div>
             )}
           </div>
-        </div>
-
-        <div className="mt-4 lg:hidden">
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setSheetOpen(true)} className={`${primaryButton} w-auto flex-1 py-3`}>
-              <Filter className="h-4 w-4" /> فلاتر {activeCount ? `(${activeCount})` : ''}
-            </button>
-            <a href="/market" className="rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-[13px] font-semibold">
-              انشر وحدة
-            </a>
-          </div>
-
-          {loading ? (
-            <div className="flex h-64 items-center justify-center text-slate-400">
-              <Loader2 className="h-6 w-6 animate-spin" />
-            </div>
-          ) : results.length ? (
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {results.map((l) => (
-                <ListingCard key={l.token} listing={l} />
-              ))}
-            </div>
-          ) : (
-            <div className="mt-4 rounded-2xl border border-white/10 bg-[#0d1930] p-8 text-center">
-              <Search className="mx-auto h-8 w-8 text-amber-400/70" />
-              <p className="mt-3 font-bold text-slate-100">مفيش نتائج بالفلاتر دي</p>
-              <p className="mt-1 text-[13px] text-slate-400">جرّب محافظة تانية أو سعر أعلى.</p>
-            </div>
-          )}
         </div>
       </div>
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   AlertCircle,
   Check,
@@ -15,10 +16,10 @@ import {
 import {
   checkFirestoreConnectionNow,
   db,
-  formatArabicFirestoreError,
   isTransientFirestoreConnectivityError,
   markFirestoreConnected,
   reportFirestoreNetworkError,
+  storage,
 } from '../firebase';
 import { PaymentLink, ScreenshotStatus } from '../types';
 import {
@@ -34,10 +35,21 @@ import {
   isSafeImageSrc,
   sanitizeSafeHttpsUrl,
 } from '../utils/validation';
+import { sanitizeOwnerName } from '../utils/ownerIdentity';
 import { AqaratiLogo } from './AqaratiLogo';
 
 interface PublicPaymentPageProps {
   paymentToken: string;
+}
+
+function dataUrlToBlob(dataUrl: string, mimeType: string): Blob {
+  const b64 = dataUrl.split(',')[1] || '';
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    arr[i] = bin.charCodeAt(i);
+  }
+  return new Blob([arr], { type: mimeType || 'image/jpeg' });
 }
 
 export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentToken }) => {
@@ -48,7 +60,6 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
   const [agreed, setAgreed] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
 
-  // Screenshot upload state (Spark client-only)
   const [manualTxId, setManualTxId] = useState('');
   const [uploading, setUploading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -59,8 +70,19 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
     setLoading(true);
     setNotFound(false);
     setLoadError('');
+
+    const attemptRead = async () => getDoc(doc(db, 'paymentLinks', paymentToken));
+
     try {
-      const snap = await getDoc(doc(db, 'paymentLinks', paymentToken));
+      let snap;
+      try {
+        snap = await attemptRead();
+      } catch (firstErr) {
+        if (!isTransientFirestoreConnectivityError(firstErr)) throw firstErr;
+        // Single retry with backoff before showing a tenant-friendly message.
+        await new Promise((resolve) => window.setTimeout(resolve, 800));
+        snap = await attemptRead();
+      }
       markFirestoreConnected();
       if (!snap.exists()) {
         setNotFound(true);
@@ -76,7 +98,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
     } catch (err) {
       if (isTransientFirestoreConnectivityError(err)) {
         reportFirestoreNetworkError(err);
-        setLoadError(formatArabicFirestoreError(err));
+        setLoadError('تعذر تحميل بيانات الدفع مؤقتاً بسبب الاتصال. يرجى إعادة المحاولة بعد لحظات.');
       } else {
         setNotFound(true);
       }
@@ -86,7 +108,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
   }, [paymentToken]);
 
   useEffect(() => {
-    loadLink();
+    void loadLink();
   }, [loadLink]);
 
   const handleCopy = async (key: string, value: string) => {
@@ -95,7 +117,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(''), 2000);
     } catch {
-      // ignore clipboard errors
+      setSubmitError('تعذر النسخ تلقائياً. يرجى نسخ الرقم يدوياً.');
     }
   };
 
@@ -108,8 +130,14 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
     setSubmitMessage('');
 
     try {
-      const { dataUrl } = await compressImageToBase64(file, 760, 0.72);
+      const { dataUrl, mimeType } = await compressImageToBase64(file, 960, 0.78);
       setPreviewUrl(dataUrl);
+
+      // Upload receipt to Firebase Storage instead of saving raw base64 in Firestore.
+      const blob = dataUrlToBlob(dataUrl, mimeType);
+      const storageRef = ref(storage, `paymentProofs/${paymentToken}/${Date.now()}_receipt.jpg`);
+      await uploadBytes(storageRef, blob, { contentType: mimeType || 'image/jpeg' });
+      const proofUrl = await getDownloadURL(storageRef);
 
       const txId = clampText(manualTxId, 120);
       let isDuplicateTx = false;
@@ -126,10 +154,10 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
         : 'pending_review';
       const reviewNote = isDuplicateTx
         ? `رقم العملية (${txId}) مستخدم سابقاً في فاتورة أخرى — مرفوض.`
-        : 'تم رفع إيصال التحويل من المستأجر بانتظار مراجعة وتأكيد المالك (الفحص التلقائي بالذكاء الاصطناعي يتفعّل لاحقًا).';
+        : 'تم رفع إيصال التحويل بنجاح وبانتظار مراجعة وتأكيد المالك.';
 
       await updateDoc(doc(db, 'paymentLinks', paymentToken), {
-        screenshotUrl: dataUrl,
+        screenshotUrl: proofUrl,
         screenshotStatus: nextScreenshotStatus,
         screenshotReviewNote: clampText(reviewNote, 500),
         extractedAmount: 0,
@@ -146,9 +174,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
       if (isDuplicateTx) {
         setSubmitError(reviewNote);
       } else {
-        setSubmitMessage(
-          'تم رفع صورة التحويل بنجاح وإرسالها للمالك للمراجعة والتأكيد. (الفحص الآلي بالذكاء الاصطناعي يتفعّل لاحقًا)'
-        );
+        setSubmitMessage('تم رفع صورة التحويل بنجاح وإرسالها للمالك للمراجعة والتأكيد.');
       }
 
       await loadLink();
@@ -156,7 +182,15 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
       if (isTransientFirestoreConnectivityError(err)) {
         reportFirestoreNetworkError(err);
       }
-      setSubmitError(formatArabicFirestoreError(err));
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code.includes('storage/')) {
+        setSubmitError('تعذر رفع صورة الإيصال الآن. يرجى التأكد من تفعيل مخزن الملفات أو إرسال الإيصال للمالك عبر واتساب.');
+      } else {
+        setSubmitError('تعذر حفظ إيصال التحويل الآن. يرجى المحاولة مرة أخرى.');
+      }
     } finally {
       setUploading(false);
     }
@@ -175,7 +209,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
       <div className="min-h-screen bg-[#060D1D] flex items-center justify-center p-4" dir="rtl">
         <div className="max-w-md w-full aq-card rounded-2xl p-8 text-center space-y-4">
           <AlertCircle className="w-10 h-10 text-amber-400 mx-auto" />
-          <h1 className="text-lg font-bold text-white">تعذر الاتصال بقاعدة البيانات</h1>
+          <h1 className="text-lg font-bold font-display text-white">تعذر تحميل بيانات الدفع</h1>
           <p className="text-sm text-slate-300 leading-relaxed">{loadError}</p>
           <button
             type="button"
@@ -183,7 +217,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
               await checkFirestoreConnectionNow(true);
               await loadLink();
             }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl aq-btn-gold px-5 py-2.5 text-sm cursor-pointer"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl aq-btn-gold px-5 py-2.5 text-sm cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
             <span>إعادة المحاولة</span>
@@ -198,9 +232,9 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
       <div className="min-h-screen bg-[#060D1D] flex items-center justify-center p-4" dir="rtl">
         <div className="max-w-md w-full aq-card rounded-2xl p-8 text-center space-y-3">
           <AlertCircle className="w-10 h-10 text-rose-400 mx-auto" />
-          <h1 className="text-lg font-bold text-white">رابط الدفع غير صالح أو منتهي</h1>
+          <h1 className="text-lg font-bold font-display text-white">الرابط غير صحيح أو منتهي</h1>
           <p className="text-sm text-slate-400 leading-relaxed">
-            يرجى التأكد من الرابط المرسل إليك عبر واتساب، أو التواصل مباشرة مع المالك.
+            يرجى التأكد من الرابط المرسل إليك عبر واتساب، أو التواصل مباشرة مع المالك لإصدار رابط جديد.
           </p>
         </div>
       </div>
@@ -208,14 +242,23 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
   }
 
   const amountDue = linkData.remainingAmount > 0 ? linkData.remainingAmount : linkData.amount;
+  const safeInstapayLink = sanitizeSafeHttpsUrl(linkData.instapayLink);
+  const safeInstapayIpa = String(linkData.instapayIpa || '').trim();
+  const hasInstaPay = Boolean(safeInstapayLink || safeInstapayIpa);
   const walletList = [
-    { key: 'vodafone', label: 'فودافون كاش', num: linkData.wallets?.vodafoneCash },
-    { key: 'etisalat', label: 'اتصالات كاش', num: linkData.wallets?.etisalatCash },
-    { key: 'orange', label: 'أورنج كاش', num: linkData.wallets?.orangeCash },
-    { key: 'wepay', label: 'WE Pay', num: linkData.wallets?.wePay },
+    { key: 'vodafone', label: 'فودافون كاش', num: String(linkData.wallets?.vodafoneCash || '').trim() },
+    { key: 'etisalat', label: 'اتصالات كاش', num: String(linkData.wallets?.etisalatCash || '').trim() },
+    { key: 'orange', label: 'أورنج كاش', num: String(linkData.wallets?.orangeCash || '').trim() },
+    { key: 'wepay', label: 'WE Pay', num: String(linkData.wallets?.wePay || '').trim() },
   ].filter((w) => Boolean(w.num));
-
+  const hasAnyReceivingAccount = hasInstaPay || walletList.length > 0;
+  const safeOwnerName = sanitizeOwnerName(linkData.ownerName, 'المالك');
   const isPaid = linkData.status === 'paid';
+
+  let stepCounter = 1;
+  const instapayStepNum = hasInstaPay ? stepCounter++ : 0;
+  const walletStepNum = walletList.length > 0 ? stepCounter++ : 0;
+  const uploadStepNum = stepCounter;
 
   return (
     <div className="min-h-screen bg-[#060D1D] py-6 px-4 sm:py-10" dir="rtl">
@@ -223,27 +266,29 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
         {/* Brand Header */}
         <div className="flex items-center justify-between gap-2">
           <AqaratiLogo size="md" subtitle="بوابة سداد الإيجار الآمنة" />
-          <span className="text-xs font-semibold text-slate-400">بدون أي غرامات تأخير</span>
+          <span className="text-[13px] font-semibold text-slate-400">بدون غرامات تأخير</span>
         </div>
 
         {/* Invoice Card */}
         <section className="aq-card-gold rounded-2xl p-5 sm:p-6 space-y-5">
           <div className="space-y-1 border-b border-[rgba(212,175,55,0.2)] pb-4">
-            <div className="text-xs text-slate-400">المستأجر</div>
-            <h1 className="text-xl font-bold text-[#F3DC93]">{linkData.tenantName}</h1>
-            <div className="text-sm text-slate-300">{linkData.unitLabel}</div>
+            <div className="text-[13px] text-slate-400">المستأجر</div>
+            <h1 className="text-xl font-bold font-display text-[#F3DC93]">{linkData.tenantName}</h1>
+            <div className="text-sm text-slate-300">
+              {linkData.unitLabel} · المالك: {safeOwnerName}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4 text-sm">
             <div>
-              <div className="text-xs text-slate-400">شهر الإيجار</div>
+              <div className="text-[13px] text-slate-400">شهر الإيجار</div>
               <div className="font-bold text-white mt-1">
                 {formatCairoMonthYear(linkData.monthKey)}
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-400">تاريخ الاستحقاق</div>
-              <div className="font-semibold text-white mt-1">
+              <div className="text-[13px] text-slate-400">تاريخ الاستحقاق</div>
+              <div className="font-semibold text-white mt-1 font-mono">
                 {formatCairoDate(linkData.dueDate)}
               </div>
             </div>
@@ -251,11 +296,11 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
 
           <div className="rounded-2xl bg-[#081224] border border-slate-800 p-4 flex items-center justify-between">
             <div>
-              <div className="text-xs font-medium text-slate-400">
+              <div className="text-[13px] font-medium text-slate-400">
                 {isPaid ? 'تم السداد بالكامل' : 'المبلغ المطلوب سداده'}
               </div>
               <div
-                className={`text-2xl sm:text-3xl font-bold tabular-nums mt-1 ${
+                className={`text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 ${
                   isPaid ? 'text-emerald-300' : 'text-[#F3DC93]'
                 }`}
               >
@@ -263,25 +308,34 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
               </div>
             </div>
             {linkData.paidAmount > 0 && !isPaid && (
-              <div className="text-left text-xs text-slate-300 tabular-nums">
-                <div>إجمالي الفاتورة: {formatEGP(linkData.amount)}</div>
+              <div className="text-left text-[13px] text-slate-300 font-mono tabular-nums">
+                <div>الإجمالي: {formatEGP(linkData.amount)}</div>
                 <div className="text-emerald-300 font-semibold mt-0.5">
-                  مدفوع سابقاً: {formatEGP(linkData.paidAmount)}
+                  مدفوع: {formatEGP(linkData.paidAmount)}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Paid State */}
           {isPaid ? (
             <div className="rounded-2xl border border-emerald-400/35 bg-emerald-500/15 p-5 text-center space-y-2">
               <CheckCircle2 className="w-10 h-10 text-emerald-300 mx-auto" />
               <div className="text-base font-bold text-emerald-200">
                 تم تأكيد سداد هذه الفاتورة بالكامل
               </div>
-              <p className="text-xs text-emerald-200/90 leading-relaxed">
+              <p className="text-[13px] text-emerald-200/90 leading-relaxed">
                 {linkData.screenshotReviewNote ||
                   'تم تسجيل السداد وإيقاف رسائل التذكير لهذا الشهر.'}
+              </p>
+            </div>
+          ) : !hasAnyReceivingAccount ? (
+            <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-6 text-center space-y-2">
+              <AlertCircle className="w-9 h-9 text-amber-300 mx-auto" />
+              <div className="text-base font-bold text-amber-200">
+                المالك لم يضف حسابات استلام بعد
+              </div>
+              <p className="text-[13px] text-slate-300 leading-relaxed">
+                لا يمكن إتمام التحويل أو رفع الإيصال حالياً حتى يضيف المالك ({safeOwnerName}) حساب إنستاباي أو محفظة إلكترونية من إعدادات الحساب.
               </p>
             </div>
           ) : (
@@ -290,7 +344,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                 <button
                   type="button"
                   onClick={() => setAgreed(true)}
-                  className="w-full h-14 rounded-2xl aq-btn-gold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full min-h-[52px] rounded-2xl aq-btn-gold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <CreditCard className="w-5 h-5" />
                   <span>موافق وادفع</span>
@@ -301,11 +355,11 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                 <div className="space-y-5 pt-2 border-t border-[rgba(212,175,55,0.2)]">
                   {/* Reference Code Instruction */}
                   <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-2">
-                    <div className="text-xs font-bold text-amber-200">
-                      ملاحظة هامة جداً قبل التحويل:
+                    <div className="text-[13px] font-bold text-amber-200">
+                      ملاحظة قبل التحويل:
                     </div>
-                    <p className="text-xs text-amber-100 leading-relaxed">
-                      يرجى كتابة كود المرجع التالي في خانة <strong>ملاحظات التحويل (Note)</strong> ليتم مطابقة دفعتك بسهولة:
+                    <p className="text-[13px] text-amber-100 leading-relaxed">
+                      اكتب كود المرجع التالي في خانة <strong>ملاحظات التحويل (Note)</strong> لمطابقة دفعتك بسرعة:
                     </p>
                     <div className="flex items-center justify-between gap-2 bg-[#081224] border border-amber-400/35 rounded-xl px-3.5 py-2.5">
                       <span className="font-mono text-base font-bold text-[#F3DC93]" dir="ltr">
@@ -314,70 +368,75 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                       <button
                         type="button"
                         onClick={() => handleCopy('ref', linkData.paymentRefCode)}
-                        className="h-9 px-3 rounded-lg aq-btn-gold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg aq-btn-gold text-[13px] inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        {copiedKey === 'ref' ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>تم النسخ</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>نسخ الكود</span>
-                          </>
-                        )}
+                        {copiedKey === 'ref' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedKey === 'ref' ? 'تم النسخ' : 'نسخ الكود'}</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Option 1: InstaPay */}
-                  {(sanitizeSafeHttpsUrl(linkData.instapayLink) || linkData.instapayIpa) && (
+                  {/* Step 1: InstaPay */}
+                  {hasInstaPay && (
                     <div className="rounded-2xl border border-slate-800 bg-[#081224] p-4 space-y-3">
                       <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
                         <CreditCard className="w-4 h-4 text-[#D4AF37]" />
-                        <span>١) التحويل عبر إنستاباي (InstaPay)</span>
+                        <span>{instapayStepNum}) التحويل عبر إنستاباي (InstaPay)</span>
                       </div>
 
-                      {sanitizeSafeHttpsUrl(linkData.instapayLink) && (
-                        <a
-                          href={sanitizeSafeHttpsUrl(linkData.instapayLink)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full h-11 rounded-xl aq-btn-gold text-sm flex items-center justify-center gap-2"
-                        >
-                          <span>فتح رابط إنستاباي للدفع المباشر</span>
-                          <ExternalLink className="w-4 h-4" />
-                        </a>
+                      {safeInstapayLink && (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <a
+                            href={safeInstapayLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-h-[44px] rounded-xl aq-btn-gold text-sm flex items-center justify-center gap-2"
+                          >
+                            <span>فتح رابط إنستاباي للدفع المباشر</span>
+                            <ExternalLink className="w-4 h-4" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy('instapayLink', safeInstapayLink)}
+                            className="min-h-[44px] px-3 rounded-xl border border-slate-700 bg-[#0B172F] text-[13px] font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedKey === 'instapayLink' ? (
+                              <Check className="w-4 h-4 text-emerald-300" />
+                            ) : (
+                              <Copy className="w-4 h-4 text-[#D4AF37]" />
+                            )}
+                            <span>{copiedKey === 'instapayLink' ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                          </button>
+                        </div>
                       )}
 
-                      {linkData.instapayIpa && (
+                      {safeInstapayIpa && (
                         <div className="flex items-center justify-between gap-2 rounded-xl bg-[#0B172F] border border-slate-700 px-3 py-2.5">
                           <div className="min-w-0">
-                            <div className="text-[11px] text-slate-400">عنوان الدفع (IPA)</div>
-                            <div className="font-mono text-xs sm:text-sm font-bold text-white truncate" dir="ltr">
-                              {linkData.instapayIpa}
+                            <div className="text-[13px] text-slate-400">عنوان الدفع (IPA)</div>
+                            <div className="font-mono text-sm font-bold text-white truncate" dir="ltr">
+                              {safeInstapayIpa}
                             </div>
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleCopy('ipa', linkData.instapayIpa)}
-                            className="h-9 px-3 rounded-lg border border-slate-700 bg-[#081224] text-xs font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                            onClick={() => handleCopy('ipa', safeInstapayIpa)}
+                            className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg border border-slate-700 bg-[#081224] text-[13px] font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center gap-1 shrink-0 cursor-pointer"
                           >
                             {copiedKey === 'ipa' ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5 text-[#D4AF37]" />}
-                            <span>{copiedKey === 'ipa' ? 'تم النسخ' : 'نسخ'}</span>
+                            <span>{copiedKey === 'ipa' ? 'تم النسخ' : 'نسخ IPA'}</span>
                           </button>
                         </div>
                       )}
                     </div>
                   )}
 
-                  {/* Option 2: Mobile Wallets */}
+                  {/* Step 2: Mobile Wallets */}
                   {walletList.length > 0 && (
                     <div className="rounded-2xl border border-slate-800 bg-[#081224] p-4 space-y-2.5">
                       <div className="flex items-center gap-2 text-sm font-bold text-[#F3DC93]">
                         <Smartphone className="w-4 h-4 text-[#D4AF37]" />
-                        <span>٢) المحافظ الإلكترونية للمالك ({linkData.ownerName})</span>
+                        <span>{walletStepNum}) المحافظ الإلكترونية للمالك ({safeOwnerName})</span>
                       </div>
                       <div className="space-y-2">
                         {walletList.map((w) => (
@@ -386,7 +445,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                             className="flex items-center justify-between gap-2 rounded-xl bg-[#0B172F] border border-slate-700 px-3 py-2.5"
                           >
                             <div>
-                              <div className="text-[11px] text-slate-400">{w.label}</div>
+                              <div className="text-[13px] text-slate-400">{w.label}</div>
                               <div className="font-mono text-sm font-bold text-white tabular-nums" dir="ltr">
                                 {w.num}
                               </div>
@@ -394,7 +453,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                             <button
                               type="button"
                               onClick={() => handleCopy(w.key, w.num)}
-                              className="h-9 px-3 rounded-lg border border-slate-700 bg-[#081224] text-xs font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                              className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg border border-slate-700 bg-[#081224] text-[13px] font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
                             >
                               {copiedKey === w.key ? (
                                 <Check className="w-3.5 h-3.5 text-emerald-300" />
@@ -409,17 +468,17 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                     </div>
                   )}
 
-                  {/* Option 3: Upload Screenshot */}
+                  {/* Step 3: Upload Screenshot */}
                   <div className="rounded-2xl border border-slate-800 bg-[#081224] p-4 space-y-3">
                     <div className="text-sm font-bold text-[#F3DC93]">
-                      ٣) رفع لقطة شاشة التحويل (لتأكيد الدفع)
+                      {uploadStepNum}) رفع إيصال التحويل (لتأكيد الدفع)
                     </div>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      بعد إتمام التحويل، ارفع صورة إيصال التحويل لإرسالها مباشرة للمالك للمراجعة والاعتماد. (الفحص الآلي بالذكاء الاصطناعي يتفعّل لاحقًا)
+                    <p className="text-[13px] text-slate-400 leading-relaxed">
+                      بعد إتمام التحويل، ارفع صورة الإيصال لإرسالها مباشرة إلى المالك للمراجعة والاعتماد.
                     </p>
 
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                      <label className="block text-[13px] font-semibold text-slate-300 mb-1">
                         رقم العملية المرجعي من الإيصال (اختياري)
                       </label>
                       <input
@@ -428,14 +487,14 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                         value={manualTxId}
                         onChange={(e) => setManualTxId(e.target.value)}
                         placeholder="مثال: IPN123456"
-                        className="aq-input w-full h-10 px-3 rounded-xl text-xs font-mono text-left"
+                        className="aq-input w-full min-h-[44px] px-3 rounded-xl text-sm font-mono text-left"
                       />
                     </div>
 
                     <label className="w-full min-h-[96px] rounded-xl border-2 border-dashed border-[rgba(212,175,55,0.45)] hover:border-[#D4AF37] bg-[#0B172F] flex flex-col items-center justify-center gap-2 p-4 text-center cursor-pointer transition-colors">
                       <Upload className="w-6 h-6 text-[#D4AF37]" />
-                      <span className="text-xs sm:text-sm font-semibold text-[#F3DC93]">
-                        {uploading ? 'جاري رفع لقطة الشاشة...' : 'اضغط لرفع صورة إيصال التحويل'}
+                      <span className="text-sm font-semibold text-[#F3DC93]">
+                        {uploading ? 'جاري رفع إيصال التحويل...' : 'اضغط لرفع صورة إيصال التحويل'}
                       </span>
                       <input
                         type="file"
@@ -457,7 +516,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                     )}
 
                     {linkData.screenshotStatus === 'pending_review' && !submitError && (
-                      <div className="rounded-xl border border-sky-400/35 bg-sky-500/15 p-3.5 text-xs text-sky-200 flex items-start gap-2">
+                      <div className="rounded-xl border border-sky-400/35 bg-sky-500/15 p-3.5 text-[13px] text-sky-200 flex items-start gap-2">
                         <Clock className="w-4 h-4 shrink-0 mt-0.5 text-sky-300" />
                         <div>
                           <div className="font-bold">الإيصال قيد مراجعة المالك</div>
@@ -469,14 +528,14 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                     {(linkData.screenshotStatus === 'rejected_duplicate' ||
                       linkData.screenshotStatus === 'rejected_by_owner' ||
                       submitError) && (
-                      <div className="rounded-xl border border-rose-400/35 bg-rose-500/15 p-3.5 text-xs text-rose-200 flex items-start gap-2">
+                      <div className="rounded-xl border border-rose-400/35 bg-rose-500/15 p-3.5 text-[13px] text-rose-200 flex items-start gap-2">
                         <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                         <div>{submitError || linkData.screenshotReviewNote}</div>
                       </div>
                     )}
 
                     {submitMessage && (
-                      <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/15 p-3.5 text-xs text-emerald-200 flex items-start gap-2">
+                      <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/15 p-3.5 text-[13px] text-emerald-200 flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-300" />
                         <div>{submitMessage}</div>
                       </div>

@@ -9,14 +9,13 @@ import {
   Pause,
   Play,
   PlusCircle,
-  Rocket,
   Share2,
   Trash2,
   Users,
-  Wallet,
 } from 'lucide-react';
 import { auth } from '../firebase';
-import { AD_PACKAGES, KIND_LABELS, PLATFORM_NAME, PURPOSE_LABELS } from './config';
+import { sanitizeOwnerName } from '../utils/ownerIdentity';
+import { KIND_LABELS, PLATFORM_NAME, PURPOSE_LABELS } from './config';
 import {
   ensurePersonalOrg,
   fetchMyListings,
@@ -28,7 +27,6 @@ import {
 import { Org, PublicListing } from './types';
 import { PostUnitForm } from './PostUnitForm';
 import { TeamPanel } from './TeamPanel';
-import { WalletPanel } from './WalletPanel';
 import {
   MarketShell,
   Pill,
@@ -41,12 +39,11 @@ import {
   whatsappButton,
 } from './ui';
 
-type Tab = 'post' | 'mine' | 'wallet' | 'team';
+type Tab = 'post' | 'mine' | 'team';
 
 const TABS: { id: Tab; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'post', label: 'انشر وحدة', Icon: PlusCircle },
   { id: 'mine', label: 'وحداتي', Icon: Eye },
-  { id: 'wallet', label: 'المحفظة والباقات', Icon: Wallet },
   { id: 'team', label: 'الفريق', Icon: Users },
 ];
 
@@ -88,8 +85,7 @@ const SignInCard: React.FC = () => {
 const ListingRow: React.FC<{
   listing: PublicListing;
   onChanged: () => void;
-  onPromote: () => void;
-}> = ({ listing, onChanged, onPromote }) => {
+}> = ({ listing, onChanged }) => {
   const [busy, setBusy] = useState('');
   const [copied, setCopied] = useState(false);
   const url = listing.url || `${window.location.origin}/l/${listing.token}`;
@@ -140,13 +136,6 @@ const ListingRow: React.FC<{
         </a>
         <button
           type="button"
-          onClick={onPromote}
-          className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-200"
-        >
-          <Rocket className="h-3 w-3" /> روّج
-        </button>
-        <button
-          type="button"
           disabled={busy === 'status'}
           onClick={async () => {
             setBusy('status');
@@ -191,7 +180,10 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
   const [published, setPublished] = useState<PublicListing | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const displayName = user.displayName || (user.email ? user.email.split('@')[0] : 'مستخدم');
+  const displayName = sanitizeOwnerName(
+    user.displayName,
+    user.email ? user.email.split('@')[0] : 'المالك'
+  );
 
   const reload = useCallback(() => {
     fetchMyListings(user.uid)
@@ -266,7 +258,7 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
         </button>
       </div>
 
-      <div className="mt-4 grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-[#0d1930] p-1.5">
+      <div className="mt-4 grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#0d1930] p-1.5">
         {TABS.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -302,7 +294,7 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
           ) : listings.length ? (
             <div className="space-y-2.5">
               {listings.map((l) => (
-                <ListingRow key={l.token} listing={l} onChanged={reload} onPromote={() => setTab('wallet')} />
+                <ListingRow key={l.token} listing={l} onChanged={reload} />
               ))}
             </div>
           ) : (
@@ -316,8 +308,6 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
           )
         ) : null}
 
-        {tab === 'wallet' ? <WalletPanel uid={user.uid} listings={listings} /> : null}
-
         {tab === 'team' ? (
           <TeamPanel
             user={{ uid: user.uid, name: displayName, email: user.email || '' }}
@@ -326,10 +316,6 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
           />
         ) : null}
       </div>
-
-      <p className="mt-6 text-center text-[11px] leading-5 text-slate-500">
-        باقات الترويج الحالية: {AD_PACKAGES.map((p) => p.label).join(' • ')}
-      </p>
     </MarketShell>
   );
 };

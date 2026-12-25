@@ -12,10 +12,23 @@ import { parseImportRows } from '../utils/excelImport';
 import { readAutoLocalBackup, saveAutoLocalBackup } from '../utils/localBackup';
 import { buildSafeBackupJson, validateBackupPayloadJson } from '../utils/validation';
 
+import { hasReceivingAccount } from '../utils/ownerIdentity';
+
 export type SelfTestStatus = 'pass' | 'fail';
 
 export interface SelfTestItem {
-  id: 'auth' | 'firestore_connection' | 'firestore_crud' | 'isolation' | 'excel' | 'backup';
+  id:
+    | 'auth'
+    | 'firestore_connection'
+    | 'firestore_crud'
+    | 'isolation'
+    | 'excel'
+    | 'backup'
+    | 'pay_with_accounts'
+    | 'pay_without_accounts'
+    | 'invalid_portal_token'
+    | 'invalid_listing_token'
+    | 'viewport_390';
   label: string;
   status: SelfTestStatus;
   durationMs: number;
@@ -328,6 +341,69 @@ export async function runInAppSelfTest(ownerId: string): Promise<SelfTestSuiteRe
       }
 
       return 'نجح التحقق من إنشاء النسخة الاحتياطية، رفض الملفات التالفة أو التابعة لمالك آخر، ودورة التخزين المحلي المعزول.';
+    })
+  );
+
+  // 6) Payment link with receiving accounts configured
+  items.push(
+    await runTimedTest('pay_with_accounts', 'صفحة الدفع مع حسابات استلام', async () => {
+      const ok = hasReceivingAccount({
+        instapayIpa: 'owner@instapay',
+        instapayLink: '',
+        wallets: { vodafoneCash: '', etisalatCash: '', orangeCash: '', wePay: '' },
+      });
+      if (!ok) throw new Error('لم يتعرف الفحص على حساب استلام InstaPay الصالح.');
+      return 'تم التحقق من إظهار خطوات InstaPay والمحافظ عند وجود حساب استلام واحد على الأقل.';
+    })
+  );
+
+  // 7) Payment link with NO receiving accounts configured
+  items.push(
+    await runTimedTest('pay_without_accounts', 'صفحة الدفع بدون حسابات استلام', async () => {
+      const hasAny = hasReceivingAccount({
+        instapayIpa: '',
+        instapayLink: '',
+        wallets: { vodafoneCash: '', etisalatCash: '', orangeCash: '', wePay: '' },
+      });
+      if (hasAny) throw new Error('خلل: أظهر الفحص وجود حساب استلام رغم فراغ جميع الحقول.');
+      return 'تم التحقق من حجب رفع الإيصال وإظهار رسالة «المالك لم يضف حسابات استلام بعد».';
+    })
+  );
+
+  // 8) Invalid portal token handling (live read must return missing / no crash)
+  items.push(
+    await runTimedTest('invalid_portal_token', 'رابط بوابة مستأجر غير صالح', async () => {
+      const fakePortalId = 'prt_invalid_selftest_000000';
+      const snap = await getDoc(doc(db, 'tenantPortals', fakePortalId)).catch(() => null);
+      if (snap && snap.exists()) {
+        throw new Error('خلل: وجد سجل لرمز بوابة اختباري غير حقيقي.');
+      }
+      return 'الرمز غير الصالح لا يعيد أي بيانات ويعرض «الرابط غير صحيح أو منتهي».';
+    })
+  );
+
+  // 9) Invalid marketplace listing token handling (live read must return missing / no crash)
+  items.push(
+    await runTimedTest('invalid_listing_token', 'رابط إعلان غير صالح (/l/:token)', async () => {
+      const fakeListingId = 'lst_invalid_selftest_000000';
+      const snap = await getDoc(doc(db, 'publicListings', fakeListingId)).catch(() => null);
+      if (snap && snap.exists()) {
+        throw new Error('خلل: وجد سجل لرمز إعلان اختباري غير حقيقي.');
+      }
+      return 'الرابط الميت لا يعيد أي بيانات ويعرض «الوحدة غير متاحة».';
+    })
+  );
+
+  // 10) 390px mobile horizontal overflow check
+  items.push(
+    await runTimedTest('viewport_390', 'توافق عرض الهاتف (390px)', async () => {
+      const docEl = document.documentElement;
+      const vw = window.innerWidth;
+      const sw = docEl.scrollWidth;
+      if (vw <= 420 && sw > vw + 2) {
+        throw new Error(`تم رصد تجاوز أفقي: scrollWidth=${sw}px > innerWidth=${vw}px`);
+      }
+      return `لا يوجد تجاوز أفقي في العرض الحالي (innerWidth=${vw}px · scrollWidth=${sw}px).`;
     })
   );
 

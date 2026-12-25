@@ -13,7 +13,7 @@ import {
   Tenant,
   Unit,
 } from '../types';
-import { aiChat, aiHealth } from '../services/aiBackend';
+import { aiChatStream, aiHealth } from '../services/aiBackend';
 import { buildPortfolioContext, PortfolioData } from '../services/aiTools';
 import { createAIExecutionLog } from '../services/firestoreService';
 
@@ -43,7 +43,7 @@ const ROLES: RoleDefinition[] = [
   {
     id: 'operations_manager',
     title: 'المدير التنفيذي',
-    subtitle: 'ملخص تنفيذي للمحفظة + أهم ٣ خطوات الأسبوع ده',
+    subtitle: 'ملخص تنفيذي للمحفظة + أهم 3 خطوات الأسبوع ده',
     prompt: 'اعمل لي الملخص التنفيذي للمحفظة دلوقتي.',
   },
   {
@@ -148,17 +148,30 @@ export const AIWorkforceLive: React.FC<AIWorkforceLiveProps> = ({
     async (role: RoleDefinition) => {
       setRunning(role.id);
       const employeeDoc = aiEmployees.find((e) => e.employeeId === role.id);
+      const atLabel = new Date().toLocaleTimeString('ar-EG-u-nu-latn', { numberingSystem: 'latn' });
+      let streamed = '';
+      setOutputs((prev) => ({
+        ...prev,
+        [role.id]: { text: 'جاري التحليل...', at: atLabel, ok: true },
+      }));
       try {
-        const result = await aiChat({
+        const result = await aiChatStream({
           mode: 'role',
           roleId: role.id,
           messages: [{ role: 'user', text: role.prompt }],
           context: buildPortfolioContext(portfolio, { full: true }),
+          onDelta: (chunk) => {
+            streamed += chunk;
+            setOutputs((prev) => ({
+              ...prev,
+              [role.id]: { text: streamed, at: atLabel, ok: true },
+            }));
+          },
         });
-        const text = result.reply.trim() || 'الموديل رجع رد فاضي. جرّب تاني.';
+        const text = (streamed || result.reply).trim() || 'الموديل رجع رد فاضي. جرّب تاني.';
         setOutputs((prev) => ({
           ...prev,
-          [role.id]: { text, at: new Date().toLocaleTimeString('ar-EG'), ok: true },
+          [role.id]: { text, at: atLabel, ok: true },
         }));
         await createAIExecutionLog({
           ownerId,
@@ -171,12 +184,14 @@ export const AIWorkforceLive: React.FC<AIWorkforceLiveProps> = ({
           summary: text.slice(0, 400),
           approvalRequired: false,
           employeeDoc,
-        }).catch(() => undefined);
+        }).catch((logErr) => {
+          console.warn('[AIWorkforceLive] execution log failed:', logErr);
+        });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'تعذر تشغيل الدور.';
         setOutputs((prev) => ({
           ...prev,
-          [role.id]: { text: message, at: new Date().toLocaleTimeString('ar-EG'), ok: false },
+          [role.id]: { text: message, at: atLabel, ok: false },
         }));
       } finally {
         setRunning('');
@@ -193,9 +208,12 @@ export const AIWorkforceLive: React.FC<AIWorkforceLiveProps> = ({
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-white">فريق الذكاء الاصطناعي (موديل حقيقي)</h2>
-            <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
-              كل دور بيشتغل على موديل Gemini عبر خادم آمن، وبيقرأ بياناتك الحقيقية من حسابك. مفيش نتائج مكتوبة مقدماً.
+            <h2 className="text-base sm:text-lg font-bold font-display text-white flex items-center gap-2">
+              <span className="aq-section-index">01</span>
+              <span>فريق الذكاء الاصطناعي (7 أدوار Gemini)</span>
+            </h2>
+            <p className="text-[13px] text-slate-400 mt-0.5">
+              كل دور يعمل على <span dir="ltr" className="font-mono text-slate-300">gemini-2.5-flash</span> ببث فوري ويقرأ بياناتك الحقيقية فقط.
             </p>
           </div>
         </div>

@@ -1,22 +1,20 @@
 import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { db, storage } from '../firebase';
 import { compressImageToBase64 } from './validation';
 
 /**
- * تخزين مرفقات المستأجرين (صورة البطاقة وعقد الإيجار) في Firestore.
- *
- * سبب وجود هذا الملف: مستند المستأجر محدود الحجم في قواعد الأمان، لذلك
- * لا تُحفظ الصورة داخله. نحفظ الملف في مجموعة tenantFiles المستقلة ونضع
- * في مستند المستأجر مرجعاً قصيراً فقط (tf:<id>)، فلا يثقل تحميل قائمة
- * المستأجرين، ويُقرأ الملف عند الحاجة فقط.
+ * تخزين مرفقات المستأجرين (صورة البطاقة وعقد الإيجار) في Firebase Storage.
+ * يُحفظ رابط التنزيل المباشر (https://...) داخل مستند المستأجر أو tenantFiles،
+ * مع دعم قراءة المراجع القديمة (tf:<id>) لضمان عدم فقدان أي مرفق سابق.
  */
 
 export type AttachmentKind = 'id_photo' | 'contract';
 
 export const ATTACHMENT_REF_PREFIX = 'tf:';
 
-const MAX_DATA_URL_CHARS = 900000;
-const MAX_PDF_BYTES = 650000;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_LEGACY_PDF_BYTES = 650000;
 
 export interface StoredAttachment {
   id: string;
@@ -35,13 +33,20 @@ function refToDocId(value: string): string {
   return value.slice(ATTACHMENT_REF_PREFIX.length);
 }
 
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذر قراءة الملف.'));
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.readAsDataURL(file);
-  });
+function sanitizeStorageFileName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'file';
+}
+
+function dataUrlToBlob(dataUrl: string, fallbackType: string): Blob {
+  const [header, b64] = dataUrl.split(',');
+  const mimeMatch = header?.match(/data:([^;]+);base64/);
+  const mime = mimeMatch?.[1] || fallbackType || 'image/jpeg';
+  const bin = atob(b64 || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
 }
 
 export interface StoredAttachmentResult {
@@ -59,43 +64,61 @@ export async function storeAttachment(params: {
 }): Promise<StoredAttachmentResult> {
   const { ownerId, tenantId, kind, file } = params;
   if (!ownerId) throw new Error('تعذر تحديد حساب المالك.');
+  if (file.size > MAX_FILE_BYTES) {
+    throw new Error('حجم الملف يتجاوز 5 ميجابايت. يرجى ضغط الملف ثم إعادة الرفع.');
+  }
 
-  let dataUrl = '';
+  let uploadBlob: Blob = file;
   let mimeType = file.type || 'application/octet-stream';
 
   if (file.type.startsWith('image/')) {
-    const compressed = await compressImageToBase64(file, 1200, 0.78);
-    dataUrl = compressed.dataUrl;
+    const compressed = await compressImageToBase64(file, 1400, 0.8);
     mimeType = compressed.mimeType;
-  } else {
-    if (file.size > MAX_PDF_BYTES) {
-      throw new Error(
-        'حجم الملف أكبر من ٦٥٠ كيلوبايت. صوّر العقد بالموبايل كصورة (JPG) أو اضغط ملف PDF ثم أعد الرفع.'
-      );
-    }
-    dataUrl = await readAsDataUrl(file);
+    uploadBlob = dataUrlToBlob(compressed.dataUrl, mimeType);
+  } else if (file.size > MAX_LEGACY_PDF_BYTES && file.type !== 'application/pdf') {
+    throw new Error('صيغة الملف غير مدعومة. ارفع صورة (JPG/PNG) أو ملف PDF بحد أقصى 5 ميجابايت.');
   }
 
-  if (dataUrl.length > MAX_DATA_URL_CHARS) {
-    throw new Error('الملف كبير جداً بعد الضغط. جرّب صورة أصغر أو أوضح.');
-  }
+  const safeName = sanitizeStorageFileName(file.name);
+  const storagePath = `owners/${ownerId}/tenants/${tenantId || 'general'}/${kind}_${Date.now()}_${safeName}`;
+  const fileRef = ref(storage, storagePath);
 
+  await uploadBytes(fileRef, uploadBlob, { contentType: mimeType });
+  const downloadUrl = await getDownloadURL(fileRef);
+
+  // Record metadata reference in tenantFiles without stuffing base64 inside Firestore.
   const docRef = await addDoc(collection(db, 'tenantFiles'), {
     ownerId,
-    tenantId,
+    tenantId: tenantId || 'general',
     kind,
     fileName: file.name.slice(0, 200),
     mimeType: mimeType.slice(0, 80),
-    dataUrl,
-    sizeBytes: file.size,
+    dataUrl: downloadUrl,
+    sizeBytes: uploadBlob.size,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
-  return { ref: `${ATTACHMENT_REF_PREFIX}${docRef.id}`, dataUrl, fileName: file.name, mimeType };
+  return {
+    ref: downloadUrl || `${ATTACHMENT_REF_PREFIX}${docRef.id}`,
+    dataUrl: downloadUrl,
+    fileName: file.name,
+    mimeType,
+  };
 }
 
 export async function loadAttachment(refOrUrl: string): Promise<StoredAttachment | null> {
+  if (!refOrUrl) return null;
+  if (refOrUrl.startsWith('https://')) {
+    return {
+      id: refOrUrl,
+      kind: 'id_photo',
+      fileName: 'مرفق',
+      mimeType: 'image/jpeg',
+      dataUrl: refOrUrl,
+      sizeBytes: 0,
+    };
+  }
   if (!isAttachmentRef(refOrUrl)) return null;
   const id = refToDocId(refOrUrl);
   if (!id) return null;
@@ -113,6 +136,11 @@ export async function loadAttachment(refOrUrl: string): Promise<StoredAttachment
 }
 
 export async function deleteAttachment(refOrUrl: string): Promise<void> {
+  if (!refOrUrl) return;
+  if (refOrUrl.startsWith('https://') && refOrUrl.includes('firebasestorage')) {
+    await deleteObject(ref(storage, refOrUrl));
+    return;
+  }
   if (!isAttachmentRef(refOrUrl)) return;
   const id = refToDocId(refOrUrl);
   if (!id) return;
@@ -125,8 +153,15 @@ export function attachmentPermissionMessage(error: unknown): string | null {
       ? String((error as { code?: unknown }).code || '')
       : '';
   const message = error instanceof Error ? error.message : String(error || '');
-  if (code.includes('permission-denied') || message.toLowerCase().includes('permission')) {
-    return 'تخزين المرفقات يحتاج تحديث قواعد أمان Firestore مرة واحدة (مجموعة tenantFiles). راجع الإعدادات ← قواعد الأمان.';
+  if (
+    code.includes('storage/unauthorized') ||
+    code.includes('permission-denied') ||
+    message.toLowerCase().includes('permission')
+  ) {
+    return 'تخزين المرفقات يحتاج نشر قواعد Firebase Storage وFirestore (storage.rules و firestore.rules).';
+  }
+  if (code.includes('storage/bucket-not-found')) {
+    return 'مخزن Firebase Storage غير مفعّل بعد في المشروع. فعّله من Firebase Console -> Storage.';
   }
   return null;
 }

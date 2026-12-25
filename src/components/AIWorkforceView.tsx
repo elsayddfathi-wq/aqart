@@ -125,6 +125,7 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
   onRunCommandInDrawer,
 }) => {
   const { lang } = useI18n();
+  const [viewTab, setViewTab] = useState<'live' | 'automation'>('live');
   const [commandInput, setCommandInput] = useState('');
   const [expandedEmpId, setExpandedEmpId] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState('');
@@ -454,19 +455,49 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <AIWorkforceLive
-        ownerId={ownerId}
-        ownerName={ownerName}
-        settings={settings}
-        buildings={buildings}
-        units={units}
-        tenants={tenants}
-        invoices={invoices}
-        maintenanceRequests={maintenanceRequests}
-        obligations={obligations}
-        marketingListings={marketingListings}
-        aiEmployees={aiEmployees}
-      />
+      <div className="flex flex-wrap items-center gap-2 border-b border-amber-400/20 pb-3">
+        <button
+          type="button"
+          onClick={() => setViewTab('live')}
+          className={`min-h-[44px] px-4 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+            viewTab === 'live'
+              ? 'aq-btn-gold'
+              : 'border border-amber-400/25 bg-[#0C1930] text-slate-200 hover:bg-[#14274A]'
+          }`}
+        >
+          الفريق الذكي (7)
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab('automation')}
+          className={`min-h-[44px] px-4 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+            viewTab === 'automation'
+              ? 'aq-btn-gold'
+              : 'border border-amber-400/25 bg-[#0C1930] text-slate-200 hover:bg-[#14274A]'
+          }`}
+        >
+          أتمتة
+        </button>
+      </div>
+
+      {viewTab === 'live' && (
+        <AIWorkforceLive
+          ownerId={ownerId}
+          ownerName={ownerName}
+          settings={settings}
+          buildings={buildings}
+          units={units}
+          tenants={tenants}
+          invoices={invoices}
+          maintenanceRequests={maintenanceRequests}
+          obligations={obligations}
+          marketingListings={marketingListings}
+          aiEmployees={aiEmployees}
+        />
+      )}
+
+      {viewTab === 'automation' && (
+      <>
       {/* Header & Quick Executive Command Bar */}
       <section className="aq-card-gold rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -483,7 +514,7 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
             <p className="text-xs text-slate-300 max-w-2xl">
               {lang === 'en'
                 ? 'Enable/disable AI employees, control 6 permissions, manage Day 1–5 escalation & manual reminder suspension, and audit every execution.'
-                : 'فعّل أو أوقف كل موظف ذكي، تحكم في 6 صلاحيات دقيقة، أدر التحصيل التصعيدي (اليوم ١–٥) وتعليق التذكيرات يدوياً، وراجع كل عملية موثقة.'}
+                : 'فعّل أو أوقف كل قاعدة أتمتة، تحكم في 6 صلاحيات دقيقة، أدر التحصيل التصعيدي (اليوم 1–5) وتعليق التذكيرات يدوياً، وراجع كل عملية موثقة.'}
             </p>
           </div>
 
@@ -567,7 +598,7 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
         </div>
 
         <div className="aq-card rounded-2xl p-4">
-          <div className="text-[11px] font-bold text-amber-300">قائمة التصعيد (اليوم ١–٥)</div>
+          <div className="text-[11px] font-bold text-amber-300">قائمة التصعيد (اليوم 1–5)</div>
           <div className="text-2xl font-extrabold text-white mt-1 tabular-nums">
             {metrics.readyEscalations} جاهز
           </div>
@@ -710,7 +741,7 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
           <div>
             <h2 className="text-base font-bold text-white flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-[#D4AF37]" />
-              <span>محرك التحصيل التصعيدي (اليوم ١–٥) والتعليق اليدوي</span>
+              <span>محرك التحصيل التصعيدي (اليوم 1–5) والتعليق اليدوي</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               يستبعد تلقائياً الفواتير المسددة، الموقوفة يدوياً، والتي أُرسل لها اليوم. يعمل مجاناً عبر روابط واتساب/SMS المباشرة الموثقة.
@@ -1090,6 +1121,8 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
           )}
         </section>
       </div>
+      </>
+      )}
     </div>
   );
 };
