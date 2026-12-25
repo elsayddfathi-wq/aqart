@@ -236,20 +236,20 @@ export function markFirestoreConnected(latencyMs: number | null = null) {
 }
 
 export function reportFirestoreNetworkError(error: unknown) {
-  if (isTransientFirestoreConnectivityError(error)) {
-    setConnectionState({
-      ...connectionState,
-      status: 'offline',
-      errorMessage: formatArabicFirestoreError(error),
-      lastCheckedAt: new Date().toISOString(),
-      latencyMs: null,
-    });
+  const errorMessage = formatArabicFirestoreError(error);
+  const nextStatus: FirestoreConnectionStatus = isTransientFirestoreConnectivityError(error)
+    ? 'offline'
+    : 'error';
+  if (
+    connectionState.status === nextStatus &&
+    connectionState.errorMessage === errorMessage
+  ) {
     return;
   }
   setConnectionState({
     ...connectionState,
-    status: 'error',
-    errorMessage: formatArabicFirestoreError(error),
+    status: nextStatus,
+    errorMessage,
     lastCheckedAt: new Date().toISOString(),
     latencyMs: null,
   });

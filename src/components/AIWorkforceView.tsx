@@ -40,6 +40,7 @@ import {
   Tenant,
   Unit,
 } from '../types';
+import { formatArabicFirestoreError } from '../firebase';
 import { formatEGP } from '../utils/cairoTime';
 import { useI18n } from '../utils/i18n';
 import {
@@ -229,7 +230,7 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
     setBusyKey('init');
     setFeedback(null);
     try {
-      const added = await ensureAIEmployeesInitialized(ownerId);
+      const added = await ensureAIEmployeesInitialized(ownerId, true);
       setFeedback({
         kind: 'ok',
         text:
@@ -240,7 +241,7 @@ export const AIWorkforceView: React.FC<AIWorkforceViewProps> = ({
     } catch (err) {
       setFeedback({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'تعذر مزامنة فريق الموظفين.',
+        text: err instanceof Error ? formatArabicFirestoreError(err) : 'تعذر مزامنة فريق الموظفين.',
       });
     } finally {
       setBusyKey('');

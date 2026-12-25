@@ -41,6 +41,7 @@ import {
   ensureAIEmployeesInitialized,
   ensureCurrentMonthInvoices,
   ensureOwnerSettings,
+  resetAIEmployeeInitCache,
   saveDailyBackupForOwner,
   syncSubmittedPaymentLinksToInvoices,
 } from './services/firestoreService';
@@ -236,6 +237,8 @@ function AuthenticatedOwnerApp() {
   const [dataLoading, setDataLoading] = useState(true);
   const [reconnectSeq, setReconnectSeq] = useState(0);
   const prevConnStatusRef = useRef<string>('checking');
+  const lastReconnectAtRef = useRef<number>(0);
+  const reportedListenerErrorsRef = useRef<Set<string>>(new Set());
   const autoBackupAttemptedDateRef = useRef<string>('');
   const autoInvoicesAttemptedMonthRef = useRef<string>('');
 
@@ -308,7 +311,11 @@ function AuthenticatedOwnerApp() {
       const prev = prevConnStatusRef.current;
       prevConnStatusRef.current = state.status;
       if (state.status === 'connected' && (prev === 'offline' || prev === 'error')) {
-        setReconnectSeq((s) => s + 1);
+        const now = Date.now();
+        if (now - lastReconnectAtRef.current >= 10_000) {
+          lastReconnectAtRef.current = now;
+          setReconnectSeq((s) => s + 1);
+        }
       }
     });
   }, []);
@@ -318,22 +325,30 @@ function AuthenticatedOwnerApp() {
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
+        reportedListenerErrorsRef.current.clear();
+        let ownerReady = false;
         try {
           await ensureOwnerSettings(nextUser.uid, nextUser.email || '', nextUser.displayName);
           markFirestoreConnected();
+          ownerReady = true;
         } catch (err) {
           if (isTransientFirestoreConnectivityError(err)) {
             reportFirestoreNetworkError(err);
           }
           console.warn('Owner settings check deferred:', err instanceof Error ? err.message : 'offline');
         }
-        void ensureAIEmployeesInitialized(nextUser.uid).catch((err) => {
-          if (isTransientFirestoreConnectivityError(err)) {
-            reportFirestoreNetworkError(err);
-          }
-          // Will initialize smoothly on demand in AI Workforce View if offline/retried
-        });
+        if (ownerReady) {
+          void ensureAIEmployeesInitialized(nextUser.uid).catch((err) => {
+            if (isTransientFirestoreConnectivityError(err)) {
+              reportFirestoreNetworkError(err);
+              return;
+            }
+            console.warn('AI employees init deferred:', err instanceof Error ? err.message : String(err));
+          });
+        }
       } else {
+        resetAIEmployeeInitCache();
+        reportedListenerErrorsRef.current.clear();
         setSettings(null);
         setBuildings([]);
         setUnits([]);
@@ -391,8 +406,17 @@ function AuthenticatedOwnerApp() {
   // Retry deferred owner initialization when Firestore connectivity recovers
   useEffect(() => {
     if (!authReady || !user || reconnectSeq === 0) return;
-    void ensureOwnerSettings(user.uid, user.email || '', user.displayName).catch(() => {});
-    void ensureAIEmployeesInitialized(user.uid).catch(() => {});
+    let cancelled = false;
+    ensureOwnerSettings(user.uid, user.email || '', user.displayName)
+      .then(() => {
+        if (!cancelled) {
+          void ensureAIEmployeesInitialized(user.uid).catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [authReady, user, reconnectSeq]);
 
   // Strict Multi-Owner Scoped Listeners (Every query filters by ownerId == user.uid)
@@ -408,13 +432,27 @@ function AuthenticatedOwnerApp() {
         setDataLoading(false);
         return;
       }
-      handleFirestoreError(err, op, path);
+      const key = `${op}:${path}`;
+      if (reportedListenerErrorsRef.current.has(key)) {
+        setDataLoading(false);
+        return;
+      }
+      reportedListenerErrorsRef.current.add(key);
+      setDataLoading(false);
+      reportFirestoreNetworkError(err);
+      try {
+        handleFirestoreError(err, op, path);
+      } catch {
+        // Already logged with full context via handleFirestoreError; avoid crashing snapshot loop
+      }
     };
 
     const unsubSettings = onSnapshot(
       doc(db, 'owners', uid),
       (snap) => {
-        markFirestoreConnected();
+        if (!snap.metadata.fromCache) {
+          markFirestoreConnected();
+        }
         if (snap.exists()) {
           setSettings(snap.data() as OwnerSettings);
         } else {
@@ -431,15 +469,17 @@ function AuthenticatedOwnerApp() {
     const unsubBuildings = onSnapshot(
       query(collection(db, 'buildings'), where('ownerId', '==', uid), limit(100)),
       (snap) => {
-        markFirestoreConnected();
         setBuildings(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Building, 'id'>) })));
         setDataLoading(false);
-        const ts = new Date().toISOString();
-        setLastSyncAt(ts);
-        try {
-          window.localStorage.setItem(`aqarati_last_sync_v1_${uid}`, ts);
-        } catch {
-          // ignore storage quota errors
+        if (!snap.metadata.fromCache) {
+          markFirestoreConnected();
+          const ts = new Date().toISOString();
+          setLastSyncAt(ts);
+          try {
+            window.localStorage.setItem(`aqarati_last_sync_v1_${uid}`, ts);
+          } catch {
+            // ignore storage quota errors
+          }
         }
       },
       (err) => handleListenerError(err, OperationType.LIST, 'buildings')

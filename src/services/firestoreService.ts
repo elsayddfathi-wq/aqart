@@ -3,7 +3,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   query,
   serverTimestamp,
   setDoc,
@@ -19,6 +21,7 @@ import {
   isPermissionDeniedError,
   isTransientFirestoreConnectivityError,
   OperationType,
+  reportFirestoreNetworkError,
 } from '../firebase';
 import {
   AIEmployeeConfig,
@@ -216,7 +219,7 @@ export function buildDefaultOwnerSettings(
   const localeCfg = resolveOwnerLocaleConfig(null);
   return {
     ownerId,
-    name: clampText(sanitizeOwnerName(name, ''), 120),
+    name: clampText(sanitizeOwnerName(name, 'المالك'), 120),
     phone: '',
     email: clampText(email, 160),
     countryCode: localeCfg.countryCode,
@@ -256,10 +259,12 @@ export async function ensureOwnerSettings(
   displayName?: string | null
 ): Promise<void> {
   const path = `owners/${ownerId}`;
+  let currentOp: OperationType = OperationType.GET;
   try {
     const refDoc = doc(db, 'owners', ownerId);
-    const snap = await getDoc(refDoc);
+    const snap = await getDocFromServer(refDoc);
     if (!snap.exists()) {
+      currentOp = OperationType.CREATE;
       const defaults = buildDefaultOwnerSettings(ownerId, email, displayName || '');
       await setDoc(refDoc, {
         ...defaults,
@@ -284,6 +289,7 @@ export async function ensureOwnerSettings(
           sanitizeOwnerName(existing.name || displayName, '')
         );
         const localeCfg = resolveOwnerLocaleConfig(existing);
+        currentOp = OperationType.UPDATE;
         await updateDoc(refDoc, {
           name: clampText(sanitizeOwnerName(existing.name, merged.name), 120),
           phone: clampText(existing.phone || '', 30),
@@ -327,7 +333,11 @@ export async function ensureOwnerSettings(
       }
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    if (isTransientFirestoreConnectivityError(error)) {
+      reportFirestoreNetworkError(error);
+      throw error;
+    }
+    handleFirestoreError(error, currentOp, path);
   }
 }
 
@@ -1697,7 +1707,7 @@ export async function syncSubmittedPaymentLinksToInvoices(params: {
 
     // Skip if already synced
     if (
-      link.screenshotStatus === 'pending_review' &&
+      (link.screenshotStatus === 'pending_review' || link.screenshotStatus === 'auto_matched') &&
       inv.status === 'pending_review' &&
       inv.screenshotUrl === link.screenshotUrl
     ) {
@@ -3060,41 +3070,82 @@ export function buildDefaultAIEmployees(ownerId: string): AIEmployeeConfig[] {
   }));
 }
 
-export async function ensureAIEmployeesInitialized(ownerId: string): Promise<number> {
-  if (!ownerId) return 0;
-  try {
-    const existingSnap = await getDocs(
-      query(collection(db, 'aiEmployees'), where('ownerId', '==', ownerId))
-    );
-    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
-    const defaults = buildDefaultAIEmployees(ownerId);
-    const missing = defaults.filter((d) => !existingIds.has(d.id));
-    if (missing.length === 0) return 0;
+const aiInitInFlight = new Map<string, Promise<number>>();
+const aiInitDoneOwners = new Set<string>();
 
-    const batch = writeBatch(db);
-    for (const emp of missing) {
-      batch.set(doc(db, 'aiEmployees', emp.id), {
-        ownerId: emp.ownerId,
-        employeeId: emp.employeeId,
-        titleAr: emp.titleAr,
-        titleEn: emp.titleEn,
-        roleDescAr: emp.roleDescAr,
-        roleDescEn: emp.roleDescEn,
-        enabled: emp.enabled,
-        permissions: emp.permissions,
-        activeTasks: 0,
-        completedTasks: 0,
-        failedTasks: 0,
-        lastRunAt: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch.commit();
-    return missing.length;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'aiEmployees');
+export function resetAIEmployeeInitCache(ownerId?: string): void {
+  if (ownerId) {
+    aiInitDoneOwners.delete(ownerId);
+    aiInitInFlight.delete(ownerId);
+    return;
   }
+  aiInitDoneOwners.clear();
+  aiInitInFlight.clear();
+}
+
+export async function ensureAIEmployeesInitialized(
+  ownerId: string,
+  forceRefresh = false
+): Promise<number> {
+  if (!ownerId) return 0;
+  if (!forceRefresh && aiInitDoneOwners.has(ownerId)) {
+    return 0;
+  }
+  const existingPromise = aiInitInFlight.get(ownerId);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const run = (async () => {
+    let currentOp: OperationType = OperationType.LIST;
+    try {
+      const existingSnap = await getDocsFromServer(
+        query(collection(db, 'aiEmployees'), where('ownerId', '==', ownerId))
+      );
+      const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+      const defaults = buildDefaultAIEmployees(ownerId);
+      const missing = defaults.filter((d) => !existingIds.has(d.id));
+      if (missing.length === 0) {
+        aiInitDoneOwners.add(ownerId);
+        return 0;
+      }
+
+      currentOp = OperationType.WRITE;
+      const batch = writeBatch(db);
+      for (const emp of missing) {
+        batch.set(doc(db, 'aiEmployees', emp.id), {
+          ownerId: emp.ownerId,
+          employeeId: emp.employeeId,
+          titleAr: emp.titleAr,
+          titleEn: emp.titleEn,
+          roleDescAr: emp.roleDescAr,
+          roleDescEn: emp.roleDescEn,
+          enabled: emp.enabled,
+          permissions: emp.permissions,
+          activeTasks: 0,
+          completedTasks: 0,
+          failedTasks: 0,
+          lastRunAt: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      aiInitDoneOwners.add(ownerId);
+      return missing.length;
+    } catch (error) {
+      if (isTransientFirestoreConnectivityError(error)) {
+        reportFirestoreNetworkError(error);
+        return 0;
+      }
+      handleFirestoreError(error, currentOp, 'aiEmployees');
+    } finally {
+      aiInitInFlight.delete(ownerId);
+    }
+  })();
+
+  aiInitInFlight.set(ownerId, run);
+  return run;
 }
 
 export async function saveAIEmployeeConfigUpdate(params: {
