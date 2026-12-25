@@ -342,6 +342,7 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
           <button
             type="button"
             onClick={onBack}
+            aria-label="رجوع"
             className="no-print h-10 w-10 rounded-xl border border-amber-400/30 bg-[#081224] flex items-center justify-center text-[#F3DC93] hover:bg-[#132547] cursor-pointer"
           >
             <ArrowRight className="w-5 h-5" />
@@ -466,6 +467,7 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={copyPortalUrl}
+                  aria-label={copiedPortal ? "تم نسخ رابط البوابة" : "نسخ رابط البوابة"}
                   className="h-9 px-3 rounded-xl border border-amber-400/35 bg-[#081224] text-xs font-semibold text-amber-100 hover:bg-[#132547] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedPortal ? (
