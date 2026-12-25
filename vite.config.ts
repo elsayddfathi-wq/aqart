@@ -11,7 +11,7 @@ export default defineConfig(({ command }) => {
     .split(',')
     .map((host) => host.trim())
     .filter(Boolean);
-  const hmrDisabled = process.env.DISABLE_HMR === 'true';
+  const hmrDisabled = process.env.DISABLE_HMR === 'true' || proxiedHosts.length > 0;
 
   return {
     plugins: [
@@ -126,6 +126,31 @@ export default defineConfig(({ command }) => {
           }
         },
       },
+      // Prevent Vite 8's dev client from opening WebSockets or throwing on undefined ws.send()
+      // when HMR is disabled behind a non-WS proxy (preserves all module exports).
+      ...(isDev && hmrDisabled
+        ? [
+            {
+              name: 'disable-vite-ws-when-hmr-off',
+              apply: 'serve' as const,
+              transform(code: string, id: string) {
+                if (!id.includes('vite/dist/client/client.mjs') && id !== '/@vite/client') {
+                  return null;
+                }
+                const patched = code
+                  .replace(
+                    'ws.send(JSON.stringify(data));',
+                    'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
+                  )
+                  .replace(
+                    'async connect(handlers) {',
+                    'async connect() { return;'
+                  );
+                return { code: patched, map: null };
+              },
+            },
+          ]
+        : []),
     ],
     resolve: {
       alias: {
@@ -165,18 +190,9 @@ export default defineConfig(({ command }) => {
             port: 3000,
             host: '0.0.0.0',
             strictPort: true,
-            ...(proxiedHosts.length > 0
-              ? {
-                  allowedHosts: proxiedHosts,
-                  ws: {
-                    protocol: 'wss',
-                    clientPort: 443,
-                    timeout: 30000,
-                  },
-                }
-              : {}),
-            // Keep HMR active unless DISABLE_HMR=true is explicitly set by the runtime.
+            ...(proxiedHosts.length > 0 ? { allowedHosts: proxiedHosts } : {}),
             hmr: !hmrDisabled,
+            ws: hmrDisabled ? false : undefined,
             watch: hmrDisabled ? null : {},
           },
         }

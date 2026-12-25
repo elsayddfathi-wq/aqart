@@ -29,7 +29,9 @@ import {
 } from 'lucide-react';
 import {
   auth,
+  checkFirestoreConnectionNow,
   db,
+  getFirestoreConnectionState,
   handleFirestoreError,
   isTransientFirestoreConnectivityError,
   markFirestoreConnected,
@@ -311,6 +313,9 @@ function AuthenticatedOwnerApp() {
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
+        if (getFirestoreConnectionState().status !== 'connected') {
+          void checkFirestoreConnectionNow(true);
+        }
         try {
           await ensureOwnerSettings(nextUser.uid, nextUser.email || '', nextUser.displayName);
           markFirestoreConnected();

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, Smartphone, WifiOff, X } from 'lucide-react';
 import {
   checkFirestoreConnectionNow,
+  enableLongPollingFallbackAndReload,
   FirestoreConnectionState,
   getFirestoreConnectionState,
   subscribeFirestoreConnection,
@@ -126,21 +127,32 @@ export const OfflineIndicator: React.FC = () => {
     <div
       role="status"
       dir="rtl"
-      className="fixed bottom-20 lg:bottom-4 left-4 right-4 sm:right-auto z-50 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-300/60 bg-amber-500/95 px-3.5 py-2.5 text-xs font-bold text-[#060D1D] shadow-xl max-w-md"
+      className="fixed bottom-20 lg:bottom-4 left-4 right-4 sm:right-auto z-50 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-300/60 bg-amber-500/95 px-3.5 py-2.5 text-xs font-bold text-[#060D1D] shadow-xl max-w-lg"
     >
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
         <WifiOff className="w-4 h-4 shrink-0" />
         <span className="leading-snug">{message}</span>
       </div>
-      <button
-        type="button"
-        disabled={isChecking}
-        onClick={() => void checkFirestoreConnectionNow(true)}
-        className="inline-flex items-center gap-1 rounded-lg bg-[#060D1D] px-2.5 py-1.5 text-[11px] font-bold text-[#F3DC93] hover:bg-[#0D1930] disabled:opacity-60 shrink-0 cursor-pointer"
-      >
-        <RefreshCw className={`w-3 h-3 ${isChecking ? 'animate-spin' : ''}`} />
-        <span>{isChecking ? 'جاري الفحص...' : 'إعادة الاتصال'}</span>
-      </button>
+      <div className="flex items-center gap-1.5 shrink-0">
+        {connState.canUseLongPollingFallback && !isChecking && (
+          <button
+            type="button"
+            onClick={enableLongPollingFallbackAndReload}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#060D1D]/40 bg-amber-200 px-2.5 py-1.5 text-[11px] font-bold text-[#060D1D] hover:bg-amber-100 cursor-pointer"
+          >
+            <span>وضع التوافق</span>
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={isChecking}
+          onClick={() => void checkFirestoreConnectionNow(true)}
+          className="inline-flex items-center gap-1 rounded-lg bg-[#060D1D] px-2.5 py-1.5 text-[11px] font-bold text-[#F3DC93] hover:bg-[#0D1930] disabled:opacity-60 cursor-pointer"
+        >
+          <RefreshCw className={`w-3 h-3 ${isChecking ? 'animate-spin' : ''}`} />
+          <span>{isChecking ? 'جاري الفحص...' : 'إعادة الاتصال'}</span>
+        </button>
+      </div>
     </div>
   );
 };

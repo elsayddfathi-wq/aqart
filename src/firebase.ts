@@ -1,11 +1,48 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { doc, enableNetwork, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  enableNetwork,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
+const LONG_POLLING_SESSION_KEY = 'aqarati_firestore_long_polling';
+
+function shouldUseDiagnosedLongPolling(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(LONG_POLLING_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const app = initializeApp(firebaseConfig);
-// Use native WebChannel transport targeting the provisioned named Firestore database.
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function initFirestoreClient() {
+  const useLongPolling = shouldUseDiagnosedLongPolling();
+  try {
+    if (useLongPolling) {
+      return initializeFirestore(
+        app,
+        { experimentalForceLongPolling: true },
+        firebaseConfig.firestoreDatabaseId
+      );
+    }
+    return initializeFirestore(
+      app,
+      { experimentalAutoDetectLongPolling: true },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = initFirestoreClient();
 export const auth = getAuth(app);
 export { app, firebaseConfig };
 
@@ -16,6 +53,8 @@ export interface FirestoreConnectionState {
   errorMessage: string;
   lastCheckedAt: string | null;
   latencyMs: number | null;
+  canUseLongPollingFallback: boolean;
+  usingLongPollingFallback: boolean;
 }
 
 type ConnectionListener = (state: FirestoreConnectionState) => void;
@@ -27,6 +66,8 @@ let connectionState: FirestoreConnectionState = {
   errorMessage: '',
   lastCheckedAt: null,
   latencyMs: null,
+  canUseLongPollingFallback: false,
+  usingLongPollingFallback: shouldUseDiagnosedLongPolling(),
 };
 
 function notifyConnectionListeners() {
@@ -57,12 +98,22 @@ function extractErrorCodeAndMessage(error: unknown): { code: string; message: st
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '').toLowerCase()
       : '';
-  const message =
+  let message =
     error instanceof Error
       ? error.message
       : typeof error === 'string'
         ? error
         : String(error || '');
+  if (message.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(message) as { error?: unknown };
+      if (parsed && typeof parsed.error === 'string') {
+        message = parsed.error;
+      }
+    } catch {
+      // Keep original message
+    }
+  }
   return { code, message };
 }
 
@@ -138,6 +189,7 @@ export function markFirestoreConnected(latencyMs: number | null = null) {
   if (
     connectionState.status === 'connected' &&
     connectionState.errorMessage === '' &&
+    !connectionState.canUseLongPollingFallback &&
     latencyMs === null
   ) {
     return;
@@ -147,12 +199,15 @@ export function markFirestoreConnected(latencyMs: number | null = null) {
     errorMessage: '',
     lastCheckedAt: new Date().toISOString(),
     latencyMs: latencyMs ?? connectionState.latencyMs,
+    canUseLongPollingFallback: false,
+    usingLongPollingFallback: shouldUseDiagnosedLongPolling(),
   });
 }
 
 export function reportFirestoreNetworkError(error: unknown) {
   if (isTransientFirestoreConnectivityError(error)) {
     setConnectionState({
+      ...connectionState,
       status: 'offline',
       errorMessage: formatArabicFirestoreError(error),
       lastCheckedAt: new Date().toISOString(),
@@ -161,11 +216,64 @@ export function reportFirestoreNetworkError(error: unknown) {
     return;
   }
   setConnectionState({
+    ...connectionState,
     status: 'error',
     errorMessage: formatArabicFirestoreError(error),
     lastCheckedAt: new Date().toISOString(),
     latencyMs: null,
   });
+}
+
+export function enableLongPollingFallbackAndReload(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(LONG_POLLING_SESSION_KEY, '1');
+  } catch {
+    // Ignore storage errors
+  }
+  window.location.reload();
+}
+
+type RestProbeResult = 'reachable' | 'config_error' | 'unreachable';
+
+async function probeFirestoreRestEndpoint(): Promise<RestProbeResult> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return 'unreachable';
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(
+      firebaseConfig.firestoreDatabaseId
+    )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const res = await fetch(url, { method: 'GET', signal: controller.signal });
+    // 200 or 403 PERMISSION_DENIED proves the project, databaseId, and network reach Firestore.
+    if (res.status === 200 || res.status === 403) {
+      return 'reachable';
+    }
+    if (res.status === 400 || res.status === 404) {
+      return 'config_error';
+    }
+    return 'unreachable';
+  } catch {
+    return 'unreachable';
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function pingFirestoreViaSdk(): Promise<{ ok: boolean; latencyMs: number; error?: unknown }> {
+  const start = performance.now();
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return { ok: true, latencyMs: Math.max(1, Math.round(performance.now() - start)) };
+  } catch (error) {
+    const latencyMs = Math.max(1, Math.round(performance.now() - start));
+    if (isPermissionDeniedError(error)) {
+      return { ok: true, latencyMs };
+    }
+    return { ok: false, latencyMs, error };
+  }
 }
 
 let inFlightProbe: Promise<FirestoreConnectionState> | null = null;
@@ -181,6 +289,22 @@ export async function checkFirestoreConnectionNow(
   }
 
   inFlightProbe = (async () => {
+    const usingLongPollingFallback = shouldUseDiagnosedLongPolling();
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const offlineState: FirestoreConnectionState = {
+        status: 'offline',
+        errorMessage:
+          'جهازك غير متصل بالإنترنت حالياً — يتم العمل بالبيانات المخزنة مؤقتاً حتى عودة الاتصال.',
+        lastCheckedAt: new Date().toISOString(),
+        latencyMs: null,
+        canUseLongPollingFallback: false,
+        usingLongPollingFallback,
+      };
+      setConnectionState(offlineState);
+      return offlineState;
+    }
+
     if (explicitRetry || connectionState.status !== 'connected') {
       setConnectionState({
         ...connectionState,
@@ -188,62 +312,100 @@ export async function checkFirestoreConnectionNow(
       });
     }
 
-    const start = performance.now();
-    try {
-      if (explicitRetry) {
-        await enableNetwork(db).catch(() => {
-          // Ignore if network already enabled
-        });
-      }
-      await getDocFromServer(doc(db, 'test', 'connection'));
-      const latencyMs = Math.max(1, Math.round(performance.now() - start));
+    if (explicitRetry) {
+      await enableNetwork(db).catch(() => {
+        // Ignore if network already enabled
+      });
+    }
+
+    let attempt = await pingFirestoreViaSdk();
+    if (attempt.ok) {
       const okState: FirestoreConnectionState = {
         status: 'connected',
         errorMessage: '',
         lastCheckedAt: new Date().toISOString(),
-        latencyMs,
+        latencyMs: attempt.latencyMs,
+        canUseLongPollingFallback: false,
+        usingLongPollingFallback,
       };
       setConnectionState(okState);
       return okState;
-    } catch (error) {
-      const latencyMs = Math.max(1, Math.round(performance.now() - start));
-      // Receiving permission-denied from Firestore server confirms live backend reachability & enforced rules.
-      if (isPermissionDeniedError(error)) {
-        const connectedViaRules: FirestoreConnectionState = {
-          status: 'connected',
-          errorMessage: '',
-          lastCheckedAt: new Date().toISOString(),
-          latencyMs,
-        };
-        setConnectionState(connectedViaRules);
-        return connectedViaRules;
-      }
+    }
 
-      if (isTransientFirestoreConnectivityError(error)) {
-        console.error('Firestore connectivity check failed:', error);
-        const offlineState: FirestoreConnectionState = {
-          status: 'offline',
-          errorMessage: formatArabicFirestoreError(error),
-          lastCheckedAt: new Date().toISOString(),
-          latencyMs: null,
-        };
-        setConnectionState(offlineState);
-        return offlineState;
-      }
-
-      console.error('Firestore configuration/connection error:', error);
+    const firstError = attempt.error;
+    if (!isTransientFirestoreConnectivityError(firstError)) {
+      console.error('Firestore configuration/connection error:', firstError);
       const errState: FirestoreConnectionState = {
         status: 'error',
-        errorMessage: formatArabicFirestoreError(error),
+        errorMessage: formatArabicFirestoreError(firstError),
         lastCheckedAt: new Date().toISOString(),
         latencyMs: null,
+        canUseLongPollingFallback: false,
+        usingLongPollingFallback,
       };
       setConnectionState(errState);
       return errState;
-    } finally {
-      inFlightProbe = null;
     }
-  })();
+
+    // Transient offline/timeout: diagnose whether Firestore REST endpoint is reachable.
+    const restStatus = await probeFirestoreRestEndpoint();
+
+    if (restStatus === 'config_error') {
+      console.error('Firestore project/database configuration rejected by REST probe.');
+      const cfgErrState: FirestoreConnectionState = {
+        status: 'error',
+        errorMessage:
+          'تعذر التحقق من إعدادات قاعدة البيانات (Cloud Firestore). يرجى مراجعة ملف الإعدادات.',
+        lastCheckedAt: new Date().toISOString(),
+        latencyMs: null,
+        canUseLongPollingFallback: false,
+        usingLongPollingFallback,
+      };
+      setConnectionState(cfgErrState);
+      return cfgErrState;
+    }
+
+    if (restStatus === 'reachable') {
+      // Server is reachable: wake Firestore network and retry once cleanly after cold-boot settle.
+      await new Promise((resolve) => window.setTimeout(resolve, 900));
+      await enableNetwork(db).catch(() => {});
+      attempt = await pingFirestoreViaSdk();
+      if (attempt.ok) {
+        const recoveredState: FirestoreConnectionState = {
+          status: 'connected',
+          errorMessage: '',
+          lastCheckedAt: new Date().toISOString(),
+          latencyMs: attempt.latencyMs,
+          canUseLongPollingFallback: false,
+          usingLongPollingFallback,
+        };
+        setConnectionState(recoveredState);
+        return recoveredState;
+      }
+    }
+
+    // Warn rather than throwing console.error on transient offline states; UI banner handles retry cleanly.
+    console.warn(
+      'Firestore connectivity check deferred (offline/unreachable):',
+      firstError instanceof Error ? firstError.message : String(firstError)
+    );
+
+    const canFallback = restStatus === 'reachable' && !usingLongPollingFallback;
+    const offlineState: FirestoreConnectionState = {
+      status: 'offline',
+      errorMessage: canFallback
+        ? 'خادم قاعدة البيانات متاح، لكن الاتصال المباشر تعثر على الشبكة الحالية. اضغط «إعادة الاتصال» أو «وضع التوافق».'
+        : formatArabicFirestoreError(firstError),
+      lastCheckedAt: new Date().toISOString(),
+      latencyMs: null,
+      canUseLongPollingFallback: canFallback,
+      usingLongPollingFallback,
+    };
+    setConnectionState(offlineState);
+    return offlineState;
+  })().finally(() => {
+    inFlightProbe = null;
+  });
 
   return inFlightProbe;
 }
@@ -257,6 +419,7 @@ if (typeof window !== 'undefined') {
 
   window.addEventListener('offline', () => {
     setConnectionState({
+      ...connectionState,
       status: 'offline',
       errorMessage:
         'انقطع اتصال الإنترنت على جهازك. يتم العمل مؤقتاً بالبيانات المحلية حتى عودة الشبكة.',
