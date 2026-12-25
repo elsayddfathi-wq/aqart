@@ -71,6 +71,7 @@ interface GridCellData {
   invoice: Invoice | null;
   inContract: boolean;
   isFutureMonth: boolean;
+  beforeContract: boolean;
   rawStatus: CellDisplayStatus;
   visible: boolean;
   expected: number;
@@ -225,6 +226,7 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
           (!startMonth || monthKey >= startMonth) &&
           (!endMonth || monthKey <= endMonth) &&
           (!archivedMonth || monthKey <= archivedMonth);
+        const beforeContract = Boolean(startMonth) && monthKey < startMonth;
         const isFutureMonth = monthKey > currentMonthKey;
 
         let rawStatus: CellDisplayStatus = 'vacant';
@@ -271,6 +273,7 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
           invoice: inv,
           inContract,
           isFutureMonth,
+          beforeContract,
           rawStatus,
           visible,
           expected: visible ? expected : 0,
@@ -496,7 +499,8 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
   const formatCellForExport = (cell: GridCellData): string => {
     if (!cell.visible) return '—';
     if (cell.rawStatus === 'vacant') {
-      return cell.inContract && cell.isFutureMonth ? 'قادم' : '—';
+      if (cell.inContract && cell.isFutureMonth) return 'قادم';
+      return cell.beforeContract ? 'لا يوجد عقد' : '—';
     }
     if (cell.rawStatus === 'paid') {
       return `${Math.round(cell.collected)} (مدفوع)`;
@@ -828,8 +832,8 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
                                 </span>
                               </button>
                             ) : (
-                              <div className="w-full h-12 rounded-lg border border-slate-800/80 bg-[#081224]/60 text-slate-500 flex items-center justify-center text-sm font-mono">
-                                —
+                              <div className={`w-full h-12 rounded-lg border border-slate-800/80 bg-[#081224]/60 flex items-center justify-center px-1 text-center ${cell.beforeContract ? 'text-[10px] text-slate-500' : 'text-sm text-slate-500 font-mono'}`}>
+                                {cell.beforeContract ? 'لا يوجد عقد' : '—'}
                               </div>
                             )}
                           </td>
