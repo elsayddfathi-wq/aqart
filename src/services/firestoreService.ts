@@ -812,6 +812,7 @@ export async function saveTenant(
     contractEnd: clampText(input.contractEnd, 30),
     monthlyRent: clampMoney(input.monthlyRent),
     rentDueDay: clampInt(input.rentDueDay, 1, 28),
+    graceDays: clampInt(input.graceDays ?? 0, 0, 30),
     securityDepositAmount: clampMoney(input.securityDepositAmount),
     securityDepositReturned: Boolean(input.securityDepositReturned),
     annualIncreasePercent: clampMoney(Math.min(100, input.annualIncreasePercent)),
@@ -844,6 +845,7 @@ export async function saveTenant(
         contractEnd: payload.contractEnd,
         monthlyRent: payload.monthlyRent,
         rentDueDay: payload.rentDueDay,
+        graceDays: payload.graceDays,
         securityDepositAmount: payload.securityDepositAmount,
         securityDepositReturned: payload.securityDepositReturned,
         annualIncreasePercent: payload.annualIncreasePercent,
@@ -887,6 +889,7 @@ export async function saveTenant(
         buildingId: payload.buildingId,
         monthKey,
         dueDate,
+        graceDays: payload.graceDays,
         amount: payload.monthlyRent,
         paidAmount: isPrepaidMonth ? payload.monthlyRent : 0,
         status: isPrepaidMonth ? 'paid' : 'unpaid',
@@ -1532,6 +1535,7 @@ export async function createManualInvoice(params: {
       buildingId: tenant.buildingId,
       monthKey,
       dueDate,
+      graceDays: clampInt(tenant.graceDays ?? 0, 0, 30),
       amount: cleanAmount,
       paidAmount: isPrepaidMonth ? cleanAmount : 0,
       status: (isPrepaidMonth ? 'paid' : 'unpaid') as InvoiceStatus,
@@ -1634,6 +1638,7 @@ export async function ensureCurrentMonthInvoices(
           buildingId: tenant.buildingId,
           monthKey,
           dueDate,
+          graceDays: clampInt(tenant.graceDays ?? 0, 0, 30),
           amount: clampMoney(rentAmount),
           paidAmount: isPrepaidMonth ? clampMoney(rentAmount) : 0,
           status: isPrepaidMonth ? 'paid' : 'unpaid',
@@ -3478,5 +3483,4 @@ export async function recordEscalationReminderDispatch(params: {
     handleFirestoreError(error, OperationType.WRITE, `invoices/${invoice.id}`);
   }
 }
-
 
