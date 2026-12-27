@@ -228,7 +228,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const lateInvoices = useMemo(() => {
     return invoices
-      .filter((inv) => isInvoiceOverdue(inv.dueDate, inv.status, isoDate))
+      .filter((inv) => isInvoiceOverdue(inv.dueDate, inv.status, isoDate, inv.graceDays))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   }, [invoices, isoDate]);
 
