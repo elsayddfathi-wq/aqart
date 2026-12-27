@@ -813,7 +813,7 @@ function AuthenticatedOwnerApp() {
     }
 
     const daysBefore = settings.reminderSettings.daysBeforeDue ?? 5;
-    const overdueCount = invoices.filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate)).length;
+    const overdueCount = invoices.filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate, i.graceDays)).length;
     const upcomingCount = invoices.filter((i) =>
       isInvoiceUpcoming(i.dueDate, i.status, daysBefore, isoDate)
     ).length;
@@ -895,7 +895,7 @@ function AuthenticatedOwnerApp() {
       });
 
     invoices
-      .filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate))
+      .filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate, i.graceDays))
       .slice(0, 6)
       .forEach((i) => {
         const rem = Math.max(0, i.amount - i.paidAmount);
