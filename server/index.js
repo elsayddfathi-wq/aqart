@@ -22,6 +22,7 @@ import { createServer } from 'node:http';
 import { createVerify, createPublicKey } from 'node:crypto';
 
 const PORT = Number(process.env.PORT || 10000);
+const APP_URL = 'https://aqart.onrender.com';
 const GEMINI_KEY = String(process.env.GEMINI_API_KEY || '').trim();
 const PROJECT_ID = String(process.env.FIREBASE_PROJECT_ID || 'gen-lang-client-0992894186').trim();
 const MODEL_OVERRIDE = String(process.env.GEMINI_MODEL || '').trim();
@@ -901,7 +902,22 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/')) {
+  // أي زيارة عادية للموقع (متصفح) تُحوَّل إلى التطبيق نفسه بدل JSON خام.
+  // /health و /api/* تبقى كما هي للخدمة والمراقبة.
+  if (
+    req.method === 'GET' &&
+    url.pathname !== '/health' &&
+    !url.pathname.startsWith('/api/')
+  ) {
+    res.writeHead(302, {
+      location: APP_URL,
+      'cache-control': 'no-store',
+    });
+    res.end();
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/health') {
     const model = GEMINI_KEY ? await resolveModel() : '';
     json(res, 200, {
       ok: true,
