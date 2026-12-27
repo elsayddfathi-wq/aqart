@@ -209,6 +209,8 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: unknown }).code || '')
           : '';
+      // eslint-disable-next-line no-console
+      console.warn('[receipt-upload] failed', code, String(err));
       if (code.includes('storage/')) {
         setSubmitError('تعذر رفع صورة الإيصال الآن. يرجى التأكد من تفعيل مخزن الملفات أو إرسال الإيصال للمالك عبر واتساب.');
       } else {
