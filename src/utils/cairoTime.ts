@@ -162,10 +162,33 @@ export function getDueDateForMonth(monthKey: string, dueDay: number): string {
   return `${monthKey}-${String(clampedDay).padStart(2, '0')}`;
 }
 
-export function isInvoiceOverdue(dueDate: string, status: string, todayIso?: string): boolean {
+/** يزود أيام على تاريخ ISO (YYYY-MM-DD) بدون أي اعتماد على توقيت المتصفح. */
+export function addDaysIso(isoDate: string, days: number): string {
+  const match = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return isoDate;
+  const base = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const next = new Date(base + Math.round(days || 0) * 86400000);
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    next.getUTCDate()
+  ).padStart(2, '0')}`;
+}
+
+/** آخر يوم مسموح للسداد = تاريخ الاستحقاق + أيام المهلة. */
+export function getGraceDueDate(dueDate: string, graceDays = 0): string {
+  const days = Math.min(30, Math.max(0, Math.round(Number(graceDays) || 0)));
+  if (!dueDate || days === 0) return dueDate;
+  return addDaysIso(dueDate, days);
+}
+
+export function isInvoiceOverdue(
+  dueDate: string,
+  status: string,
+  todayIso?: string,
+  graceDays = 0
+): boolean {
   if (status === 'paid' || status === 'pending_review') return false;
   const today = todayIso || getCairoDateParts().isoDate;
-  return dueDate < today;
+  return getGraceDueDate(dueDate, graceDays) < today;
 }
 
 export function isInvoiceUpcoming(
