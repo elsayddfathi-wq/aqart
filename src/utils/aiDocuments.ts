@@ -147,7 +147,7 @@ export async function generateAIDocumentReport(params: {
 
   const activeTenants = dataset.tenants.filter((t) => t.status === 'active');
   const openInvoices = dataset.invoices.filter((i) => i.status !== 'paid');
-  const overdueInvoices = openInvoices.filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate));
+  const overdueInvoices = openInvoices.filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate, i.graceDays));
 
   let titleAr = 'تقرير محفظة عقاراتي';
   let sheetName = 'التقرير';
@@ -170,7 +170,7 @@ export async function generateAIDocumentReport(params: {
       const rem = Math.max(0, inv.amount - inv.paidAmount);
       const statusLbl = inv.remindersStopped
         ? 'موقوف التذكير'
-        : isInvoiceOverdue(inv.dueDate, inv.status, isoDate)
+        : isInvoiceOverdue(inv.dueDate, inv.status, isoDate, inv.graceDays)
           ? 'متأخر'
           : inv.status === 'partial'
             ? 'سداد جزئي'
