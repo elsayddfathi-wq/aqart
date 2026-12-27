@@ -70,6 +70,7 @@ import {
   rejectPendingPaymentLink,
 } from '../services/firestoreService';
 import { PaymentModal } from './PaymentModal';
+import { GuidedPath } from './GuidedPath';
 
 interface DashboardViewProps {
   ownerId: string;
@@ -154,6 +155,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [showBatchWhatsApp, setShowBatchWhatsApp] = useState(false);
   const [sentBatchIds, setSentBatchIds] = useState<Record<string, boolean>>({});
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState<number | null>(null);
+
+  // مسار أول تشغيل: يظهر حتى تُستكمل الخطوات الأربع (عمارة، وحدة، مستأجر، أول فاتورة)
+  const guidedPathKey = `aqarati_guided_path_done_v1_${ownerId}`;
+  const [guidedPathDone, setGuidedPathDone] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(guidedPathKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const guidedAlreadyEstablished =
+    buildings.length > 0 && units.length > 0 && tenants.length > 0 && invoices.length > 0;
+  const showGuidedPath = !guidedAlreadyEstablished && !guidedPathDone;
+
+  const finishGuidedPath = () => {
+    try {
+      window.localStorage.setItem(guidedPathKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setGuidedPathDone(true);
+  };
 
   // Persistent owner tasks in localStorage (isolated per ownerId)
   const [tasks, setTasks] = useState<OwnerTaskItem[]>([]);
@@ -654,6 +678,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             : `أهلاً يا ${ownerDisplayName} — جاهز لمتابعة عقاراتك`;
 
   const occupancyPct = units.length > 0 ? Math.round((stats.occupiedCount / units.length) * 100) : 0;
+
+  if (showGuidedPath) {
+    return (
+      <GuidedPath
+        ownerId={ownerId}
+        settings={settings}
+        buildings={buildings}
+        units={units}
+        tenants={tenants}
+        invoices={invoices}
+        onFinish={finishGuidedPath}
+        onOpenAssistant={onOpenAssistant}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">
