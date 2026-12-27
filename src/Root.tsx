@@ -1,5 +1,6 @@
 import React from 'react';
 import App from './AppShell';
+import { LegalPage } from './components/LegalPage';
 import { MarketplaceApp } from './marketplace/MarketplaceApp';
 
 const MARKET_PREFIXES = ['/market', '/search', '/l/'];
@@ -49,6 +50,10 @@ function NotFoundPage() {
  */
 export default function Root() {
   const path = currentPath();
+
+  if (path === '/privacy' || path === '/privacy/') return <LegalPage kind="privacy" />;
+  if (path === '/terms' || path === '/terms/') return <LegalPage kind="terms" />;
+
   const isMarket = MARKET_PREFIXES.some(
     (prefix) => path === prefix.replace(/\/$/, '') || path.startsWith(prefix)
   );
