@@ -229,7 +229,7 @@ service cloud.firestore {
           'securityDepositAmount', 'securityDepositReturned',
           'annualIncreasePercent', 'annualIncreaseDate', 'prepaidUntilMonth',
           'paymentRefCode', 'portalToken', 'privateNote', 'rating', 'status', 'archivedAt',
-          'archiveReason', 'createdAt', 'updatedAt'
+          'archiveReason', 'graceDays', 'createdAt', 'updatedAt'
         ])
         && isValidOwnerIdField(data)
         && isValidId(data.buildingId)
@@ -247,6 +247,7 @@ service cloud.firestore {
         && data.rentDueDay is int
         && data.rentDueDay >= 1
         && data.rentDueDay <= 28
+        && (!('graceDays' in data) || (data.graceDays is int && data.graceDays >= 0 && data.graceDays <= 30))
         && isValidNonNegativeMoney(data.securityDepositAmount)
         && data.securityDepositReturned is bool
         && (data.annualIncreasePercent is int || data.annualIncreasePercent is float)
@@ -306,7 +307,7 @@ service cloud.firestore {
           'extractedTxId', 'screenshotUrl', 'payments',
           'suspensionReason', 'suspendedBy', 'suspendedAt',
           'suspendedRemainingBalance', 'reminderStage', 'lastReminderDate',
-          'createdAt', 'updatedAt'
+          'graceDays', 'createdAt', 'updatedAt'
         ])
         && isValidOwnerIdField(data)
         && isValidId(data.tenantId)
@@ -318,6 +319,7 @@ service cloud.firestore {
         && data.monthKey.size() == 7
         && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$')
         && isValidString(data.dueDate, 8, 30)
+        && (!('graceDays' in data) || (data.graceDays is int && data.graceDays >= 0 && data.graceDays <= 30))
         && isValidNonNegativeMoney(data.amount)
         && isValidNonNegativeMoney(data.paidAmount)
         && data.status in ['unpaid', 'partial', 'paid', 'pending_review']
@@ -364,6 +366,7 @@ service cloud.firestore {
         && isValidString(data.unitLabel, 0, 160)
         && isValidString(data.monthKey, 7, 7)
         && isValidString(data.dueDate, 8, 30)
+        && (!('graceDays' in data) || (data.graceDays is int && data.graceDays >= 0 && data.graceDays <= 30))
         && isValidNonNegativeMoney(data.amount)
         && isValidNonNegativeMoney(data.paidAmount)
         && isValidNonNegativeMoney(data.remainingAmount)
@@ -960,7 +963,7 @@ service cloud.firestore {
               'contractStart', 'contractEnd', 'monthlyRent', 'rentDueDay',
               'securityDepositAmount', 'securityDepositReturned',
               'annualIncreasePercent', 'annualIncreaseDate', 'prepaidUntilMonth',
-              'portalToken', 'privateNote', 'rating', 'updatedAt'
+              'portalToken', 'privateNote', 'rating', 'graceDays', 'updatedAt'
             ])
           ) ||
           (
