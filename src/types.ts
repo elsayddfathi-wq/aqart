@@ -132,6 +132,8 @@ export interface Tenant {
   contractEnd: string;
   monthlyRent: number;
   rentDueDay: number;
+  /** أيام مهلة السداد بعد يوم الاستحقاق (0 = لا مهلة) */
+  graceDays?: number;
   securityDepositAmount: number;
   securityDepositReturned: boolean;
   annualIncreasePercent: number;
@@ -167,6 +169,8 @@ export interface Invoice {
   buildingId: string;
   monthKey: string; // YYYY-MM
   dueDate: string; // YYYY-MM-DD
+  /** نسخة من مهلة السداد الخاصة بالمستأجر وقت إصدار الفاتورة */
+  graceDays?: number;
   amount: number;
   paidAmount: number;
   status: InvoiceStatus;
