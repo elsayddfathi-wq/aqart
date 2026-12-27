@@ -86,6 +86,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
   const [contractEnd, setContractEnd] = useState('');
   const [monthlyRent, setMonthlyRent] = useState('');
   const [rentDueDay, setRentDueDay] = useState('1');
+  const [graceDays, setGraceDays] = useState('0');
   const [securityDepositAmount, setSecurityDepositAmount] = useState('');
   const [securityDepositReturned, setSecurityDepositReturned] = useState(false);
   const [annualIncreasePercent, setAnnualIncreasePercent] = useState('10');
@@ -199,6 +200,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
     setContractEnd(t.contractEnd);
     setMonthlyRent(String(t.monthlyRent));
     setRentDueDay(String(t.rentDueDay));
+    setGraceDays(String(t.graceDays ?? 0));
     setSecurityDepositAmount(String(t.securityDepositAmount));
     setSecurityDepositReturned(t.securityDepositReturned);
     setAnnualIncreasePercent(String(t.annualIncreasePercent));
@@ -331,6 +333,7 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
           contractEnd,
           monthlyRent: Number(monthlyRent) || 0,
           rentDueDay: Number(rentDueDay) || 1,
+          graceDays: Math.min(30, Math.max(0, Number(graceDays) || 0)),
           securityDepositAmount: Number(securityDepositAmount) || 0,
           securityDepositReturned,
           annualIncreasePercent: Number(annualIncreasePercent) || 0,
@@ -557,6 +560,17 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                         <span className="font-bold text-white tabular-nums">
                           {formatEGP(t.monthlyRent)}
                         </span>
+                      </div>
+                      <div>
+                        الاستحقاق:{' '}
+                        <span className="font-mono tabular-nums">يوم {t.rentDueDay}</span>
+                        {Number(t.graceDays || 0) > 0 && (
+                          <span className="text-[#F3DC93] font-bold">
+                            {' '}
+                            · مهلة {Number(t.graceDays)} أيام (حتى يوم{' '}
+                            {Math.min(28, Number(t.rentDueDay) + Number(t.graceDays))})
+                          </span>
+                        )}
                       </div>
                       <div>
                         نهاية العقد:{' '}
@@ -793,6 +807,23 @@ export const TenantsView: React.FC<TenantsViewProps> = ({
                     onChange={(e) => setRentDueDay(e.target.value)}
                     className="w-full h-11 px-3 rounded-xl aq-input text-sm font-mono text-left"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    مهلة السداد (أيام)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="30"
+                    dir="ltr"
+                    value={graceDays}
+                    onChange={(e) => setGraceDays(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl aq-input text-sm font-mono text-left"
+                  />
+                  <span className="mt-1 block text-[11px] text-slate-400 leading-relaxed">
+                    المهلة بعد يوم الاستحقاق قبل ما يتحسب متأخراً.
+                  </span>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
