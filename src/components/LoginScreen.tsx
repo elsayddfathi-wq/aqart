@@ -3,9 +3,13 @@ import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import {
   CheckCircle2,
   KeyRound,
+  Mic,
+  Search,
+  Sparkles,
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { useI18n } from '../utils/i18n';
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '../utils/contact';
 import { AqaratiLogo } from './AqaratiLogo';
 import { PWAInstallButton } from './PWAControls';
 import heroCairoImg from '../assets/images/aqarati_cairo_architecture_1796148920154.jpg';
@@ -118,14 +122,48 @@ export const LoginScreen: React.FC = () => {
             </span>
           </button>
 
+          <div className="aq-card rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+              <p className="text-[13px] text-slate-200 leading-relaxed">
+                <span className="font-bold text-white">مساعد ذكي داخل التطبيق</span> — اسأله بالكتابة أو{' '}
+                <span className="inline-flex items-center gap-1 font-bold text-[#F3DC93]">
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>بصوتك</span>
+                </span>{' '}
+                فيقرأ أرقامك وينفّذ المطلوب بعد تأكيدك.
+              </p>
+            </div>
+            <a
+              href="/search"
+              className="min-h-[44px] w-full rounded-xl border border-[rgba(212,175,55,0.35)] bg-[#081224] text-[13px] font-bold text-[#F3DC93] inline-flex items-center justify-center gap-2"
+            >
+              <Search className="w-4 h-4" />
+              <span>تصفح الوحدات المعروضة على المنصة</span>
+            </a>
+          </div>
+
           <p className="text-[11px] text-slate-400 text-center leading-relaxed">
             عند تسجيل الدخول لأول مرة بأي حساب Google، يتم إنشاء مساحة عمل مستقلة ومعزولة تلقائياً ضمن خطة Firebase المجانية.
           </p>
         </div>
 
-        <p className="text-xs text-slate-400">
-          توقيت القاهرة (Africa/Cairo) · العملة الافتراضية جنيه مصري (ج.م) مع دعم العملات الدولية
-        </p>
+        <footer className="space-y-2.5 pt-4 border-t border-amber-400/15">
+          <p className="text-xs text-slate-400">
+            توقيت القاهرة (Africa/Cairo) · العملة الافتراضية جنيه مصري (ج.م) مع دعم العملات الدولية
+          </p>
+          <nav className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-slate-300">
+            <a href="/privacy" className="underline underline-offset-4 hover:text-[#F3DC93]">
+              سياسة الخصوصية
+            </a>
+            <a href="/terms" className="underline underline-offset-4 hover:text-[#F3DC93]">
+              شروط الاستخدام
+            </a>
+            <a href={SUPPORT_MAILTO} className="underline underline-offset-4 hover:text-[#F3DC93]">
+              الدعم: <span dir="ltr">{SUPPORT_EMAIL}</span>
+            </a>
+          </nav>
+        </footer>
       </div>
 
       {/* Left Column: Architectural Royal Visual Showcase */}
