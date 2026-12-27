@@ -133,11 +133,34 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
       const { dataUrl, mimeType } = await compressImageToBase64(file, 960, 0.78);
       setPreviewUrl(dataUrl);
 
-      // Upload receipt to Firebase Storage instead of saving raw base64 in Firestore.
-      const blob = dataUrlToBlob(dataUrl, mimeType);
-      const storageRef = ref(storage, `paymentProofs/${paymentToken}/${Date.now()}_receipt.jpg`);
-      await uploadBytes(storageRef, blob, { contentType: mimeType || 'image/jpeg' });
-      const proofUrl = await getDownloadURL(storageRef);
+      // رفع الإيصال على Firebase Storage، ولو التخزين مش متاح أو القواعد رفضت
+      // نحفظ الصورة مضغوطة داخل نفس الحقل (data URL) لحد ما تتنشر قواعد التخزين.
+      let proofUrl = '';
+      try {
+        const blob = dataUrlToBlob(dataUrl, mimeType);
+        const storageRef = ref(storage, `paymentProofs/${paymentToken}/${Date.now()}_receipt.jpg`);
+        await uploadBytes(storageRef, blob, { contentType: mimeType || 'image/jpeg' });
+        proofUrl = await getDownloadURL(storageRef);
+      } catch {
+        proofUrl = '';
+      }
+      if (!proofUrl) {
+        const inline = await compressImageToBase64(file, 720, 0.55);
+        let candidate = inline.dataUrl;
+        if (candidate.length > 99000) {
+          const smaller = await compressImageToBase64(file, 560, 0.42);
+          candidate = smaller.dataUrl;
+        }
+        if (candidate.length > 99000) {
+          const tiny = await compressImageToBase64(file, 420, 0.35);
+          candidate = tiny.dataUrl;
+        }
+        if (candidate.length > 99000) {
+          setSubmitError('حجم صورة الإيصال كبير. صوّر الإيصال بإضاءة أوضح أو ابعته للمالك على واتساب.');
+          return;
+        }
+        proofUrl = candidate;
+      }
 
       const txId = clampText(manualTxId, 120);
       let isDuplicateTx = false;
