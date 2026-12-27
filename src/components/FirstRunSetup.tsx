@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { CheckCircle2, CreditCard, Phone, Save, ShieldCheck, User } from 'lucide-react';
+import { signOut } from 'firebase/auth';
+import { CheckCircle2, CreditCard, LogOut, Phone, Save, ShieldCheck, User } from 'lucide-react';
 import { OwnerSettings } from '../types';
 import { buildDefaultOwnerSettings, saveOwnerSettings } from '../services/firestoreService';
-import { formatArabicFirestoreError } from '../firebase';
+import { auth, formatArabicFirestoreError } from '../firebase';
 import { sanitizeSafeHttpsUrl } from '../utils/validation';
 import { sanitizeOwnerName } from '../utils/ownerIdentity';
 import { AqaratiLogo } from './AqaratiLogo';
@@ -30,7 +31,17 @@ export const FirstRunSetup: React.FC<FirstRunSetupProps> = ({
   const [orangeCash, setOrangeCash] = useState(base.wallets?.orangeCash || '');
   const [wePay, setWePay] = useState(base.wallets?.wePay || '');
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await signOut(auth);
+    } catch {
+      setSigningOut(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -260,6 +271,21 @@ export const FirstRunSetup: React.FC<FirstRunSetupProps> = ({
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>يمكنك تعديل هذه البيانات لاحقاً في أي وقت من الإعدادات</span>
           </p>
+
+          <div className="pt-2 border-t border-[rgba(212,175,55,0.18)] space-y-2">
+            <p className="text-[12px] text-slate-400 leading-relaxed">
+              دخلت بحساب Google غير مقصود؟ اخرج وادخل بالحساب الصحيح — لن يُنشأ أو يُعدّل أي شيء.
+            </p>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="w-full min-h-[44px] rounded-xl border border-white/15 bg-white/5 text-[13px] font-bold text-slate-200 inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>{signingOut ? 'جاري الخروج...' : 'تسجيل الخروج واستخدام حساب آخر'}</span>
+            </button>
+          </div>
         </form>
       </div>
     </div>
