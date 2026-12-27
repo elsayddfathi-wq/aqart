@@ -167,7 +167,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   });
 
   const guidedAlreadyEstablished =
-    buildings.length > 0 && units.length > 0 && tenants.length > 0 && invoices.length > 0;
+    buildings.length > 0 &&
+    units.length > 0 &&
+    tenants.length > 0 &&
+    invoices.length > 0 &&
+    (tenants.length > 1 || invoices.length > 1);
   const showGuidedPath = !guidedAlreadyEstablished && !guidedPathDone;
 
   const finishGuidedPath = () => {
@@ -224,7 +228,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const lateInvoices = useMemo(() => {
     return invoices
-      .filter((inv) => isInvoiceOverdue(inv.dueDate, inv.status, isoDate))
+      .filter((inv) => isInvoiceOverdue(inv.dueDate, inv.status, isoDate, inv.graceDays))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   }, [invoices, isoDate]);
 
