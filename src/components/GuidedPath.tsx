@@ -168,6 +168,7 @@ export const GuidedPath: React.FC<GuidedPathProps> = ({
   const [tenantPhone, setTenantPhone] = useState('');
   const [tenantRent, setTenantRent] = useState('');
   const [tenantDueDay, setTenantDueDay] = useState('1');
+  const [tenantGraceDays, setTenantGraceDays] = useState('0');
   const [savingTenant, setSavingTenant] = useState(false);
   const [tenantError, setTenantError] = useState('');
 
@@ -198,6 +199,7 @@ export const GuidedPath: React.FC<GuidedPathProps> = ({
       return;
     }
     const dueDay = Math.min(28, Math.max(1, Number(tenantDueDay) || 1));
+    const grace = Math.min(30, Math.max(0, Number(tenantGraceDays) || 0));
     setSavingTenant(true);
     try {
       await saveTenant(
@@ -216,6 +218,7 @@ export const GuidedPath: React.FC<GuidedPathProps> = ({
           contractEnd: addMonthsCairo(isoDate, 12),
           monthlyRent: rent,
           rentDueDay: dueDay,
+          graceDays: grace,
           securityDepositAmount: 0,
           securityDepositReturned: false,
           annualIncreasePercent: 0,
@@ -232,6 +235,7 @@ export const GuidedPath: React.FC<GuidedPathProps> = ({
       setTenantPhone('');
       setTenantRent('');
       setTenantDueDay('1');
+      setTenantGraceDays('0');
     } catch (err) {
       setTenantError(formatArabicFirestoreError(err));
     } finally {
@@ -299,7 +303,7 @@ export const GuidedPath: React.FC<GuidedPathProps> = ({
               أربع خطوات فقط تفصلك عن لوحة تحكم حقيقية بأرقامك. الخطوة الحالية مفتوحة، والباقي يظهر بعدها.
             </p>
           </div>
-          <span className="text-xs font-bold text-[#F3DC93] font-mono tabular-nums shrink-0">
+          <span className="text-xs font-bold text-[#F3DC93] font-mono tabular-nums shrink-0" dir="ltr">
             {Math.min(4, activeStep)} / 4
           </span>
         </div>
@@ -517,6 +521,20 @@ export const GuidedPath: React.FC<GuidedPathProps> = ({
                     onChange={(e) => setTenantDueDay(e.target.value)}
                     className={`${inputClass} font-mono`}
                   />
+                </label>
+                <label className="block">
+                  <span className={labelClass}>مهلة السداد (أيام)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={tenantGraceDays}
+                    onChange={(e) => setTenantGraceDays(e.target.value)}
+                    className={`${inputClass} font-mono`}
+                  />
+                  <span className="mt-1 block text-[11px] text-slate-400 leading-relaxed">
+                    مثال: استحقاق يوم 1 ومهلة 4 أيام = المتأخر يبدأ يوم 6.
+                  </span>
                 </label>
               </div>
               {tenantError && (
