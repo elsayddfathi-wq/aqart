@@ -102,7 +102,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
       const expenses = staffCost + elecCost + waterCost + miscExpenses + maintCost + obCost;
       const net = income - expenses;
-      const lateCount = bInvs.filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate)).length;
+      const lateCount = bInvs.filter((i) => isInvoiceOverdue(i.dueDate, i.status, isoDate, i.graceDays)).length;
 
       return {
         building: b,
@@ -145,7 +145,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     return invoices
       .filter((inv) => {
         if (selectedBuildingId !== 'all' && inv.buildingId !== selectedBuildingId) return false;
-        return inv.monthKey === selectedMonth && isInvoiceOverdue(inv.dueDate, inv.status, isoDate);
+        return inv.monthKey === selectedMonth && isInvoiceOverdue(inv.dueDate, inv.status, isoDate, inv.graceDays);
       })
       .sort((a, b) => b.amount - b.paidAmount - (a.amount - a.paidAmount));
   }, [invoices, selectedBuildingId, selectedMonth, isoDate]);
