@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
@@ -284,14 +284,16 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
   // QR content: the InstaPay payment link when the owner saved one (any phone
   // camera opens it and the InstaPay app takes over), otherwise the IPA itself.
   const instapayQrPayload = safeInstapayLink || safeInstapayIpa;
-  const instapayQr = useMemo(() => {
+  // Computed inline rather than with useMemo: this component returns early
+  // above, and a hook after an early return breaks the render.
+  const instapayQr = (() => {
     if (!instapayQrPayload) return null;
     try {
       return buildQrMatrix(instapayQrPayload);
     } catch {
       return null;
     }
-  }, [instapayQrPayload]);
+  })();
 
   let stepCounter = 1;
   const instapayStepNum = hasInstaPay ? stepCounter++ : 0;
