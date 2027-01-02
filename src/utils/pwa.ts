@@ -238,30 +238,16 @@ async function savePushSubscription(
   ownerId: string,
   subscription: StoredPushSubscription
 ): Promise<void> {
-  try {
-    await setDoc(
-      doc(db, 'owners', ownerId),
-      { pushSubscription: subscription, pushUpdatedAt: serverTimestamp() },
-      { merge: true }
-    );
-  } catch {
-    // Optional copy; the payment links below are what the tenant page reads.
-  }
-  try {
-    const snap = await getDocs(query(collection(db, 'paymentLinks'), where('ownerId', '==', ownerId)));
-    const open = snap.docs.filter((d) => (d.data() as { status?: string }).status !== 'paid');
-    for (let i = 0; i < open.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const linkDoc of open.slice(i, i + 400)) {
-        batch.update(doc(db, 'paymentLinks', linkDoc.id), {
-          pushSubscription: subscription,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-    }
-  } catch (err) {
-    throw err instanceof Error ? err : new Error(String(err));
+  // The notifier and its storage live on the edge worker, so the device
+  // registers there. No Firestore rule change is needed for this.
+  const res = await fetch(`${PUSH_API_BASE}/api/push/subscribe`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ownerId, subscription }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`push register failed (${res.status}) ${detail.slice(0, 120)}`);
   }
 }
 
