@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
@@ -36,6 +36,7 @@ import {
   sanitizeSafeHttpsUrl,
 } from '../utils/validation';
 import { sanitizeOwnerName } from '../utils/ownerIdentity';
+import { buildQrMatrix, qrSvgPath } from '../utils/qrcode';
 import { AqaratiLogo } from './AqaratiLogo';
 
 interface PublicPaymentPageProps {
@@ -280,6 +281,18 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
   const safeOwnerName = sanitizeOwnerName(linkData.ownerName, 'المالك');
   const isPaid = linkData.status === 'paid';
 
+  // QR content: the InstaPay payment link when the owner saved one (any phone
+  // camera opens it and the InstaPay app takes over), otherwise the IPA itself.
+  const instapayQrPayload = safeInstapayLink || safeInstapayIpa;
+  const instapayQr = useMemo(() => {
+    if (!instapayQrPayload) return null;
+    try {
+      return buildQrMatrix(instapayQrPayload);
+    } catch {
+      return null;
+    }
+  }, [instapayQrPayload]);
+
   let stepCounter = 1;
   const instapayStepNum = hasInstaPay ? stepCounter++ : 0;
   const walletStepNum = walletList.length > 0 ? stepCounter++ : 0;
@@ -417,7 +430,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                             rel="noopener noreferrer"
                             className="flex-1 min-h-[44px] rounded-xl aq-btn-gold text-sm flex items-center justify-center gap-2"
                           >
-                            <span>فتح رابط إنستاباي للدفع المباشر</span>
+                            <span>ادفع بإنستاباي</span>
                             <ExternalLink className="w-4 h-4" />
                           </a>
                           <button
@@ -432,6 +445,39 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
                             )}
                             <span>{copiedKey === 'instapayLink' ? 'تم النسخ' : 'نسخ الرابط'}</span>
                           </button>
+                        </div>
+                      )}
+
+                      {instapayQr && (
+                        <div className="rounded-xl bg-white p-3">
+                          <div className="text-center text-[12px] font-semibold text-slate-700 mb-1.5">
+                            امسح الكود بكاميرا الموبايل للدفع عبر إنستاباي
+                          </div>
+                          <svg
+                            viewBox={`0 0 ${instapayQr.size} ${instapayQr.size}`}
+                            className="mx-auto block w-40 h-40"
+                            role="img"
+                            aria-label="كود QR للدفع عبر إنستاباي"
+                          >
+                            <rect width={instapayQr.size} height={instapayQr.size} fill="#ffffff" />
+                            <path
+                              d={qrSvgPath(instapayQr)}
+                              fill="#0B172F"
+                              shapeRendering="crispEdges"
+                            />
+                          </svg>
+                          <div className="mt-1.5 text-center text-[12px] text-slate-700">
+                            إنستاباي —{' '}
+                            <span dir="ltr" className="font-mono font-bold">
+                              {safeInstapayIpa || 'العنوان غير مسجّل'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {!safeInstapayIpa && (
+                        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[13px] text-amber-200 leading-relaxed">
+                          المالك لم يسجّل عنوان إنستاباي بعد. استخدم زر «ادفع بإنستاباي» أو أحد أرقام المحافظ أدناه.
                         </div>
                       )}
 
