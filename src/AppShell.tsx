@@ -980,6 +980,20 @@ function AuthenticatedOwnerApp() {
     [liveNotifications, readNotifs]
   );
 
+  // Mirror the unread count on the installed app icon (Android / desktop PWA).
+  useEffect(() => {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (typeof nav.setAppBadge !== 'function') return;
+    if (unreadNotifCount > 0) {
+      void nav.setAppBadge(unreadNotifCount).catch(() => undefined);
+    } else if (typeof nav.clearAppBadge === 'function') {
+      void nav.clearAppBadge().catch(() => undefined);
+    }
+  }, [unreadNotifCount]);
+
   // Global Quick Search across real portfolio records
   const globalSearchResults = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();
