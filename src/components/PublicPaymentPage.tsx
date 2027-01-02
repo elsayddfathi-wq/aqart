@@ -37,6 +37,7 @@ import {
 } from '../utils/validation';
 import { sanitizeOwnerName } from '../utils/ownerIdentity';
 import { buildQrMatrix, qrSvgPath } from '../utils/qrcode';
+import { PUSH_API_BASE } from '../utils/pwa';
 import { AqaratiLogo } from './AqaratiLogo';
 
 interface PublicPaymentPageProps {
@@ -59,7 +60,7 @@ async function notifyOwnerOfReceipt(data: PaymentLink): Promise<void> {
   const subscription = data.pushSubscription;
   if (!subscription || !subscription.endpoint || !subscription.keys?.p256dh) return;
   try {
-    await fetch('/api/notify', {
+    await fetch(`${PUSH_API_BASE}/api/notify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
