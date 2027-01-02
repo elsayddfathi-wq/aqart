@@ -238,11 +238,15 @@ async function savePushSubscription(
   ownerId: string,
   subscription: StoredPushSubscription
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'owners', ownerId),
-    { pushSubscription: subscription, pushUpdatedAt: serverTimestamp() },
-    { merge: true }
-  );
+  try {
+    await setDoc(
+      doc(db, 'owners', ownerId),
+      { pushSubscription: subscription, pushUpdatedAt: serverTimestamp() },
+      { merge: true }
+    );
+  } catch {
+    // Optional copy; the payment links below are what the tenant page reads.
+  }
   try {
     const snap = await getDocs(query(collection(db, 'paymentLinks'), where('ownerId', '==', ownerId)));
     const open = snap.docs.filter((d) => (d.data() as { status?: string }).status !== 'paid');
@@ -256,8 +260,8 @@ async function savePushSubscription(
       }
       await batch.commit();
     }
-  } catch {
-    // The owner record still holds it; the links pick it up on the next save.
+  } catch (err) {
+    throw err instanceof Error ? err : new Error(String(err));
   }
 }
 
