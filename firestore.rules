@@ -83,6 +83,25 @@ service cloud.firestore {
         && isValidString(w.wePay, 0, 30);
     }
 
+    function isValidPushSubscription(sub) {
+      return sub is map
+        && sub.keys().hasAll(['endpoint', 'keys'])
+        && sub.keys().hasOnly(['endpoint', 'keys'])
+        && sub.endpoint is string
+        && sub.endpoint.size() > 20
+        && sub.endpoint.size() <= 500
+        && sub.endpoint.matches('^https://')
+        && sub.keys is map
+        && sub.keys().hasAll(['p256dh', 'auth'])
+        && sub.keys().hasOnly(['p256dh', 'auth'])
+        && sub.keys.p256dh is string
+        && sub.keys.p256dh.size() > 40
+        && sub.keys.p256dh.size() <= 200
+        && sub.keys.auth is string
+        && sub.keys.auth.size() > 10
+        && sub.keys.auth.size() <= 100;
+    }
+
     function isValidOwnerSettings(data) {
       return data.keys().hasAll([
           'ownerId', 'name', 'phone', 'email', 'instapayLink',
@@ -93,8 +112,10 @@ service cloud.firestore {
           'ownerId', 'name', 'phone', 'email',
           'countryCode', 'currencyCode', 'locale', 'timezone',
           'instapayLink', 'instapayIpa', 'smsWebhookSecret',
-          'wallets', 'reminderSettings', 'createdAt', 'updatedAt'
+          'wallets', 'reminderSettings', 'pushSubscription', 'pushUpdatedAt',
+          'createdAt', 'updatedAt'
         ])
+        && (!('pushSubscription' in data) || isValidPushSubscription(data.pushSubscription))
         && isValidOwnerIdField(data)
         && isValidString(data.name, 1, 120)
         && isValidString(data.phone, 0, 30)
@@ -834,7 +855,8 @@ service cloud.firestore {
           'name', 'phone', 'email',
           'countryCode', 'currencyCode', 'locale', 'timezone',
           'instapayLink', 'instapayIpa',
-          'smsWebhookSecret', 'wallets', 'reminderSettings', 'updatedAt'
+          'smsWebhookSecret', 'wallets', 'reminderSettings',
+          'pushSubscription', 'pushUpdatedAt', 'updatedAt'
         ]);
       allow delete: if false;
 
@@ -1081,6 +1103,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'amount', 'paidAmount', 'remainingAmount', 'status',
               'ownerName', 'instapayLink', 'instapayIpa', 'wallets',
+              'pushSubscription',
               'screenshotStatus', 'screenshotReviewNote', 'updatedAt'
             ])
           ) ||
