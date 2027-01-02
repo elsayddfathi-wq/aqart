@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { app, db } from '../firebase';
 
 const FCM_SW_URL = '/firebase-messaging-sw.js';
@@ -192,6 +192,63 @@ export function useOnlineStatus() {
   return isOnline;
 }
 
+const PUSH_SW_URL = '/firebase-messaging-sw.js';
+const PUSH_SW_SCOPE = '/push/';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+export interface StoredPushSubscription {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+async function fetchPushPublicKey(): Promise<string> {
+  const res = await fetch('/api/push-key', { cache: 'no-store' });
+  if (!res.ok) throw new Error(`push key unavailable (${res.status})`);
+  const data = (await res.json()) as { key?: string };
+  const key = String(data.key || '').trim();
+  if (!key) throw new Error('push key empty');
+  return key;
+}
+
+/**
+ * Saves this device's push subscription on the owner record, and on every open
+ * payment link so the tenant page can hand it to the notifier.
+ */
+async function savePushSubscription(
+  ownerId: string,
+  subscription: StoredPushSubscription
+): Promise<void> {
+  await setDoc(
+    doc(db, 'owners', ownerId),
+    { pushSubscription: subscription, pushUpdatedAt: serverTimestamp() },
+    { merge: true }
+  );
+  try {
+    const snap = await getDocs(query(collection(db, 'paymentLinks'), where('ownerId', '==', ownerId)));
+    const open = snap.docs.filter((d) => (d.data() as { status?: string }).status !== 'paid');
+    for (let i = 0; i < open.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const linkDoc of open.slice(i, i + 400)) {
+        batch.update(doc(db, 'paymentLinks', linkDoc.id), {
+          pushSubscription: subscription,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch {
+    // The owner record still holds it; the links pick it up on the next save.
+  }
+}
+
 export async function requestWebPushPermission(ownerId: string): Promise<WebPushResult> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return {
@@ -201,6 +258,14 @@ export async function requestWebPushPermission(ownerId: string): Promise<WebPush
       message: 'هذا المتصفح لا يدعم إشعارات الويب.',
     };
   }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return {
+      granted: false,
+      fcmToken: null,
+      status: 'unsupported',
+      message: 'هذا المتصفح لا يدعم إشعارات الويب (Push). جرّب Chrome على أندرويد أو ثبّت التطبيق على الآيفون.',
+    };
+  }
 
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
@@ -208,26 +273,13 @@ export async function requestWebPushPermission(ownerId: string): Promise<WebPush
       granted: false,
       fcmToken: null,
       status: 'permission_denied',
-      message: 'تم رفض إذن الإشعارات من المتصفح. يرجى السماح بها من إعدادات الموقع ثم المحاولة مجددًا.',
-    };
-  }
-
-  const supported = await isSupported().catch(() => false);
-  if (!supported || !('serviceWorker' in navigator)) {
-    return {
-      granted: true,
-      fcmToken: null,
-      status: 'unsupported',
-      message:
-        'تم تفعيل إشعارات المتصفح المحلية، لكن هذا المتصفح/البيئة لا يدعم Firebase Cloud Messaging (Web Push).',
+      message: 'تم رفض إذن الإشعارات من المتصفح. اسمح بها من إعدادات الموقع ثم حاول تاني.',
     };
   }
 
   let registration: ServiceWorkerRegistration;
   try {
-    registration = await navigator.serviceWorker.register(FCM_SW_URL, {
-      scope: FCM_SW_SCOPE,
-    });
+    registration = await navigator.serviceWorker.register(PUSH_SW_URL, { scope: PUSH_SW_SCOPE });
     await waitForActiveWorker(registration);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -236,101 +288,54 @@ export async function requestWebPushPermission(ownerId: string): Promise<WebPush
       fcmToken: null,
       status: 'sw_error',
       errorCode: 'sw-registration-failed',
-      message: `تعذر تسجيل أو تفعيل Service Worker لإشعارات FCM: ${detail}`,
+      message: `تعذر تسجيل Service Worker للإشعارات: ${detail}`,
     };
   }
 
-  const vapidKey = String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '').trim();
-  const vapidCheck = validateVapidKey(vapidKey);
-  if (!vapidCheck.ok) {
-    if (vapidCheck.reason === 'invalid_format') {
-      return {
-        granted: true,
-        fcmToken: null,
-        status: 'invalid_vapid',
-        errorCode: 'invalid-vapid-key',
-        message:
-          'تم تفعيل الإشعارات المحلية وتسجيل Service Worker، لكن قيمة VITE_FIREBASE_VAPID_KEY غير صالحة (يجب أن تكون مفتاح Web Push العام بصيغة Base64URL يبدأ بـ B من Firebase Console، ومضبوطة في متغيرات Render).',
-      };
-    }
-    return {
-      granted: true,
-      fcmToken: null,
-      status: 'missing_vapid',
-      errorCode: 'missing-vapid-key',
-      message:
-        'تم تفعيل إشعارات المتصفح المحلية وتسجيل Service Worker بنجاح، لكن متغيّر VITE_FIREBASE_VAPID_KEY غير مضاف في إعدادات Render. أضفه من Firebase Console (Cloud Messaging → Web Push certificates) ثم أعد البناء.',
-    };
-  }
-
-  let fcmToken: string | null = null;
+  let subscriptionJson: StoredPushSubscription;
   try {
-    const messaging = getMessaging(app);
-    fcmToken = await getToken(messaging, {
-      vapidKey,
-      serviceWorkerRegistration: registration,
-    });
+    const publicKey = await fetchPushPublicKey();
+    const existing = await registration.pushManager.getSubscription();
+    const subscription =
+      existing ||
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      }));
+    const json = subscription.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+      throw new Error('subscription incomplete');
+    }
+    subscriptionJson = { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } };
   } catch (err) {
-    const code = (err as { code?: string })?.code || 'fcm-token-failed';
     const detail = err instanceof Error ? err.message : String(err);
     return {
       granted: true,
       fcmToken: null,
       status: 'token_error',
-      errorCode: code,
-      message: `فشل إصدار رمز FCM (${code}): ${detail}`,
-    };
-  }
-
-  if (!fcmToken) {
-    return {
-      granted: true,
-      fcmToken: null,
-      status: 'token_error',
-      errorCode: 'empty-fcm-token',
-      message: 'لم يرجع المتصفح رمز تسجيل FCM. تحقق من صحة مفتاح VAPID ومن صلاحية الإشعارات.',
+      errorCode: 'push-subscribe-failed',
+      message: `تعذر إنشاء اشتراك الإشعارات: ${detail}`,
     };
   }
 
   try {
-    const tokenId = await deriveTokenDocId(fcmToken);
-    const tokenRef = doc(db, 'owners', ownerId, 'fcmTokens', tokenId);
-    const existingSnap = await getDoc(tokenRef);
-    const deviceLabel = navigator.userAgent.slice(0, 100);
-    if (existingSnap.exists()) {
-      await updateDoc(tokenRef, {
-        token: fcmToken.slice(0, 500),
-        deviceLabel,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(tokenRef, {
-        ownerId,
-        token: fcmToken.slice(0, 500),
-        deviceLabel,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await savePushSubscription(ownerId, subscriptionJson);
   } catch (err) {
-    const code = (err as { code?: string })?.code || 'firestore-write-failed';
     const detail = err instanceof Error ? err.message : String(err);
     return {
       granted: true,
-      fcmToken,
+      fcmToken: null,
       status: 'firestore_error',
-      errorCode: code,
-      message: `تم إصدار رمز FCM لكن تعذر حفظه في Firestore (${code}): ${detail}`,
+      errorCode: 'push-save-failed',
+      message: `تم تفعيل الإشعارات على الجهاز لكن تعذر حفظها في حسابك: ${detail}`,
     };
   }
-
-  await subscribeForegroundFcmMessages().catch(() => {});
 
   return {
     granted: true,
-    fcmToken,
+    fcmToken: null,
     status: 'fcm_active',
-    message: 'تم تفعيل FCM Web Push وإصدار رمز الجهاز وحفظه بنجاح.',
+    message: 'تم تفعيل الإشعارات على هذا الجهاز. هيوصلك تنبيه لحظة ما مستأجر يرفع إيصال.',
   };
 }
 
