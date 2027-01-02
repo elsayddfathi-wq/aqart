@@ -25,6 +25,7 @@ import {
   IsolationProbeResult,
   restoreBackupForOwner,
   saveOwnerSettings,
+  refreshOpenPaymentLinks,
   verifyMultiOwnerIsolation,
 } from '../services/firestoreService';
 import { runInAppSelfTest, SelfTestSuiteResult } from '../services/selfTestService';
@@ -161,8 +162,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     };
     try {
       await saveOwnerSettings(updated);
+      const refreshedLinks = await refreshOpenPaymentLinks(updated.ownerId, updated);
       setStatusTone('success');
-      setStatusMsg('تم حفظ إعدادات المالك وقنوات التحصيل بنجاح.');
+      setStatusMsg(
+        refreshedLinks > 0
+          ? `تم حفظ إعدادات المالك وقنوات التحصيل بنجاح، وحدّثنا بيانات الاستلام في ${refreshedLinks} رابط دفع مفتوح.`
+          : 'تم حفظ إعدادات المالك وقنوات التحصيل بنجاح.'
+      );
       setTimeout(() => setStatusMsg(''), 4000);
     } catch (err) {
       let rawErr: unknown = err;
