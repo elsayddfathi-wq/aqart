@@ -83,25 +83,6 @@ service cloud.firestore {
         && isValidString(w.wePay, 0, 30);
     }
 
-    function isValidPushSubscription(sub) {
-      return sub is map
-        && sub.keys().hasAll(['endpoint', 'keys'])
-        && sub.keys().hasOnly(['endpoint', 'keys'])
-        && sub.endpoint is string
-        && sub.endpoint.size() > 20
-        && sub.endpoint.size() <= 500
-        && sub.endpoint.matches('^https://')
-        && sub.keys is map
-        && sub.keys().hasAll(['p256dh', 'auth'])
-        && sub.keys().hasOnly(['p256dh', 'auth'])
-        && sub.keys.p256dh is string
-        && sub.keys.p256dh.size() > 40
-        && sub.keys.p256dh.size() <= 200
-        && sub.keys.auth is string
-        && sub.keys.auth.size() > 10
-        && sub.keys.auth.size() <= 100;
-    }
-
     function isValidOwnerSettings(data) {
       return data.keys().hasAll([
           'ownerId', 'name', 'phone', 'email', 'instapayLink',
@@ -112,10 +93,8 @@ service cloud.firestore {
           'ownerId', 'name', 'phone', 'email',
           'countryCode', 'currencyCode', 'locale', 'timezone',
           'instapayLink', 'instapayIpa', 'smsWebhookSecret',
-          'wallets', 'reminderSettings', 'pushSubscription', 'pushUpdatedAt',
-          'createdAt', 'updatedAt'
+          'wallets', 'reminderSettings', 'createdAt', 'updatedAt'
         ])
-        && (!('pushSubscription' in data) || isValidPushSubscription(data.pushSubscription))
         && isValidOwnerIdField(data)
         && isValidString(data.name, 1, 120)
         && isValidString(data.phone, 0, 30)
@@ -855,8 +834,7 @@ service cloud.firestore {
           'name', 'phone', 'email',
           'countryCode', 'currencyCode', 'locale', 'timezone',
           'instapayLink', 'instapayIpa',
-          'smsWebhookSecret', 'wallets', 'reminderSettings',
-          'pushSubscription', 'pushUpdatedAt', 'updatedAt'
+          'smsWebhookSecret', 'wallets', 'reminderSettings', 'updatedAt'
         ]);
       allow delete: if false;
 
@@ -1103,7 +1081,6 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'amount', 'paidAmount', 'remainingAmount', 'status',
               'ownerName', 'instapayLink', 'instapayIpa', 'wallets',
-              'pushSubscription',
               'screenshotStatus', 'screenshotReviewNote', 'updatedAt'
             ])
           ) ||
@@ -1712,5 +1689,16 @@ service cloud.firestore {
         );
       allow delete: if false;
     }
+  }
+}
+
+// --- Owner device push subscriptions (added 2026-01-02) ---
+// An owner may refresh only the push subscription on their own payment links,
+// so the tenant page can hand it to the notifier. Nothing else may change.
+match /databases/{database}/documents {
+  match /paymentLinks/{paymentToken} {
+    allow update: if request.auth != null
+      && resource.data.ownerId == request.auth.uid
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pushSubscription', 'updatedAt']);
   }
 }
