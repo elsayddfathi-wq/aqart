@@ -1690,12 +1690,9 @@ service cloud.firestore {
       allow delete: if false;
     }
   }
-}
-
-// --- Owner device push subscriptions (added 2026-01-02) ---
-// An owner may refresh only the push subscription on their own payment links,
-// so the tenant page can hand it to the notifier. Nothing else may change.
-match /databases/{database}/documents {
+  // --- Owner device push subscriptions (added 2026-01-02) ---
+  // An owner may refresh only the push subscription on their own payment links,
+  // so the tenant page can hand it to the notifier. Nothing else may change.
   match /paymentLinks/{paymentToken} {
     allow update: if request.auth != null
       && resource.data.ownerId == request.auth.uid
