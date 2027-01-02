@@ -218,6 +218,7 @@ export interface PaymentLink {
   extractedMethod: string;
   extractedConfidence: number;
   submittedAt: string;
+  pushSubscription?: { endpoint: string; keys: { p256dh: string; auth: string } } | null;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
