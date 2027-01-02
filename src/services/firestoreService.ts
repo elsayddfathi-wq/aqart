@@ -208,6 +208,53 @@ export function buildPaymentLinkDocPayload(params: {
   };
 }
 
+/**
+ * When the owner changes where money should arrive (InstaPay IPA / link / wallets),
+ * every open payment link keeps the old details: tenants would pay to a stale
+ * account. This refreshes the receiving details on all unpaid links at once.
+ */
+export async function refreshOpenPaymentLinks(
+  ownerId: string,
+  settings: OwnerSettings
+): Promise<number> {
+  const path = 'paymentLinks';
+  try {
+    const snap = await getDocs(query(collection(db, 'paymentLinks'), where('ownerId', '==', ownerId)));
+    const open = snap.docs.filter((d) => {
+      const data = d.data() as PaymentLink;
+      return data.status !== 'paid';
+    });
+    if (open.length === 0) return 0;
+
+    const receiving = {
+      ownerName: clampText(sanitizeOwnerName(settings.name, 'المالك'), 120),
+      instapayLink: sanitizeSafeHttpsUrl(settings.instapayLink),
+      instapayIpa: clampText(settings.instapayIpa || '', 120),
+      wallets: {
+        vodafoneCash: clampText(settings.wallets?.vodafoneCash || '', 30),
+        etisalatCash: clampText(settings.wallets?.etisalatCash || '', 30),
+        orangeCash: clampText(settings.wallets?.orangeCash || '', 30),
+        wePay: clampText(settings.wallets?.wePay || '', 30),
+      },
+      updatedAt: serverTimestamp(),
+    };
+
+    let updated = 0;
+    for (let i = 0; i < open.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const docSnap of open.slice(i, i + 400)) {
+        batch.update(doc(db, 'paymentLinks', docSnap.id), receiving);
+        updated += 1;
+      }
+      await batch.commit();
+    }
+    return updated;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+    return 0;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Owner Settings
 // ---------------------------------------------------------------------------
