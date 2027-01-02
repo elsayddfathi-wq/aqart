@@ -13,6 +13,7 @@ import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '../utils/contact';
 import { AqaratiLogo } from './AqaratiLogo';
 import { PWAInstallButton } from './PWAControls';
 import heroCairoImg from '../assets/images/aqarati_cairo_architecture_1796148920154.jpg';
+import dashboardShotImg from '../assets/images/landing-dashboard-demo.png';
 
 export const LoginScreen: React.FC = () => {
   const { lang, t } = useI18n();
@@ -143,6 +144,17 @@ export const LoginScreen: React.FC = () => {
             </a>
           </div>
 
+          <figure className="aq-card rounded-2xl overflow-hidden">
+            <img
+              src={dashboardShotImg}
+              alt="لقطة من لوحة تحكم المالك داخل عقاراتي: المحصّل والمتبقي والإشغال وفواتير الشهر"
+              className="w-full block"
+              loading="lazy"
+            />
+            <figcaption className="px-3 py-2 text-[11.5px] text-slate-400 leading-relaxed">
+              بيانات توضيحية: لقطة من لوحة تحكم المالك — الأسماء والأرقام للعرض فقط.
+            </figcaption>
+          </figure>
           <p className="text-[11px] text-slate-400 text-center leading-relaxed">
             عند تسجيل الدخول لأول مرة بأي حساب Google، يتم إنشاء مساحة عمل مستقلة ومعزولة تلقائياً ضمن خطة Firebase المجانية.
           </p>
