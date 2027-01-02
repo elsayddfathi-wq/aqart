@@ -187,6 +187,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const handleTestPush = async () => {
+    setPushTone('warn');
+    setPushStatus('جاري إرسال إشعار تجريبي...');
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/push/');
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      const json = sub ? (sub.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } }) : null;
+      if (!json || !json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+        setPushTone('error');
+        setPushStatus('مفيش اشتراك إشعارات على الجهاز ده. اضغط «تفعيل إشعارات الويب (Push)» الأول.');
+        return;
+      }
+      const res = await fetch('/api/notify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          subscription: {
+            endpoint: json.endpoint,
+            keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+          },
+          title: 'اختبار إشعارات عقاراتي',
+          body: 'لو وصلك الإشعار ده، يبقى التنبيهات شغالة على الجهاز.',
+          url: '/',
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; status?: number };
+      if (res.ok && data.ok) {
+        setPushTone('success');
+        setPushStatus('تم إرسال الإشعار التجريبي. لو مش وصلك خلال ثوانٍ، راجع إذن الإشعارات في إعدادات المتصفح.');
+      } else {
+        setPushTone('error');
+        setPushStatus(`خدمة الإشعارات رفضت الإرسال (${data.status || res.status}). جرّب تفعيل الإشعارات تاني.`);
+      }
+    } catch (err) {
+      setPushTone('error');
+      setPushStatus(`تعذر إرسال الإشعار التجريبي: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const handleEnablePush = async () => {
     const res = await requestWebPushPermission(ownerId);
     setPushStatus(res.message);
@@ -673,6 +712,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               <Smartphone className="w-3.5 h-3.5 text-[#D4AF37]" />
               <span>تفعيل إشعارات الويب (Push)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTestPush}
+              className="h-9 px-3 rounded-lg border border-slate-600 text-xs font-semibold text-slate-200 hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Bell className="w-3.5 h-3.5 text-slate-300" />
+              <span>إرسال إشعار تجريبي</span>
             </button>
           </div>
 
