@@ -29,6 +29,7 @@ import {
   buildWhatsAppDirectUrl,
   clampMoney,
 } from '../utils/validation';
+import { formatArabicFirestoreError } from '../firebase';
 import {
   createManualInvoice,
   markInvoicePaidManually,
@@ -413,7 +414,7 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
       );
       setActiveCell(null);
     } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'تعذر تسجيل السداد.');
+      setPanelError(err ? formatArabicFirestoreError(err) : 'تعذر تسجيل السداد.');
     } finally {
       setSubmitting(false);
     }
@@ -446,7 +447,7 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
       );
       setActiveCell(null);
     } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'تعذر تسجيل الدفعة الجزئية.');
+      setPanelError(err ? formatArabicFirestoreError(err) : 'تعذر تسجيل الدفعة الجزئية.');
     } finally {
       setSubmitting(false);
     }
@@ -460,7 +461,7 @@ export const CollectionGridView: React.FC<CollectionGridViewProps> = ({
       await ensureInvoiceForActiveCell(selectedCellData);
       showToast('تم إنشاء فاتورة الشهر ورابط الدفع المباشر بنجاح.');
     } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'تعذر إنشاء رابط الدفع.');
+      setPanelError(err ? formatArabicFirestoreError(err) : 'تعذر إنشاء رابط الدفع.');
     } finally {
       setSubmitting(false);
     }

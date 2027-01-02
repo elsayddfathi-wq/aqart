@@ -7,6 +7,7 @@ import {
   getCairoDateParts,
   getCairoOffsetMonthKey,
 } from '../utils/cairoTime';
+import { formatArabicFirestoreError } from '../firebase';
 import { recordAdvancePayment, recordInvoicePayment } from '../services/firestoreService';
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -89,7 +90,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تسجيل الدفعة.');
+      setError(err ? formatArabicFirestoreError(err) : 'تعذر تسجيل الدفعة.');
     } finally {
       setSaving(false);
     }

@@ -38,6 +38,7 @@ import {
   normalizeEgyptWhatsApp,
 } from '../utils/validation';
 import { isAttachmentRef, loadAttachment } from '../utils/attachments';
+import { formatArabicFirestoreError } from '../firebase';
 import {
   approvePendingInvoicePayment,
   createManualInvoice,
@@ -189,7 +190,7 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
       setShowRenewModal(false);
       setActionToast(`تم تجديد العقد حتى ${formatCairoDate(newEnd)} بإيجار ${formatEGP(renewRent)}.`);
     } catch (err) {
-      setActionToast(err instanceof Error ? err.message : 'تعذر تجديد العقد.');
+      setActionToast(err ? formatArabicFirestoreError(err) : 'تعذر تجديد العقد.');
     } finally {
       setRenewing(false);
     }
@@ -262,6 +263,8 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
       setPortalTokenOverride(tok);
       setActionToast('تم تحديث ومزامنة بوابة المستأجر بنجاح.');
       setTimeout(() => setActionToast(''), 4000);
+    } catch (err) {
+      setActionToast(err ? formatArabicFirestoreError(err) : 'تعذر تحديث بوابة المستأجر.');
     } finally {
       setSyncingPortal(false);
     }
@@ -329,6 +332,10 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
     setCreatingInv(true);
     try {
       await createManualInvoice({ ownerId, tenant, monthKey: newMonthKey, settings });
+      setActionToast(`تم إصدار فاتورة شهر ${formatCairoMonthYear(newMonthKey)}.`);
+      setTimeout(() => setActionToast(''), 4000);
+    } catch (err) {
+      setActionToast(err ? formatArabicFirestoreError(err) : 'تعذر إصدار فاتورة الشهر.');
     } finally {
       setCreatingInv(false);
     }
@@ -743,14 +750,22 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
                         <>
                           <button
                             type="button"
-                            onClick={() => approvePendingInvoicePayment(inv, link, tenant.phone)}
+                            onClick={() => {
+                              void approvePendingInvoicePayment(inv, link, tenant.phone).catch((err) => {
+                                setActionToast(formatArabicFirestoreError(err));
+                              });
+                            }}
                             className="h-9 px-3 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-500 cursor-pointer"
                           >
                             تأكيد الدفع
                           </button>
                           <button
                             type="button"
-                            onClick={() => rejectPendingPaymentLink(inv, link)}
+                            onClick={() => {
+                              void rejectPendingPaymentLink(inv, link).catch((err) => {
+                                setActionToast(formatArabicFirestoreError(err));
+                              });
+                            }}
                             className="h-9 px-3 rounded-lg border border-rose-500/40 text-rose-300 text-xs font-semibold hover:bg-rose-500/15 cursor-pointer"
                           >
                             رفض
@@ -761,13 +776,15 @@ export const TenantProfileView: React.FC<TenantProfileViewProps> = ({
                       {inv.status !== 'paid' && inv.status !== 'pending_review' && tenant.status === 'active' && (
                         <button
                           type="button"
-                          onClick={() =>
-                            markInvoicePaidManually({
+                          onClick={() => {
+                            void markInvoicePaidManually({
                               invoice: inv,
                               tenantPhone: tenant.phone,
                               settings,
-                            })
-                          }
+                            }).catch((err) => {
+                              setActionToast(formatArabicFirestoreError(err));
+                            });
+                          }}
                           className="h-9 px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer"
                         >
                           تم الدفع
