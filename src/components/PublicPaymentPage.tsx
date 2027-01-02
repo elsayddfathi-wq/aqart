@@ -57,14 +57,12 @@ function dataUrlToBlob(dataUrl: string, mimeType: string): Blob {
 
 /** Fire-and-forget push to the owner's devices; the receipt is already saved. */
 async function notifyOwnerOfReceipt(data: PaymentLink): Promise<void> {
-  const subscription = data.pushSubscription;
-  if (!subscription || !subscription.endpoint || !subscription.keys?.p256dh) return;
   try {
     await fetch(`${PUSH_API_BASE}/api/notify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        subscription,
+        ownerId: data.ownerId,
         title: 'إيصال تحويل جديد',
         body: `${data.tenantName} رفع إيصال ${formatEGP(data.remainingAmount > 0 ? data.remainingAmount : data.amount)} — ${data.unitLabel}`,
         url: '/',
