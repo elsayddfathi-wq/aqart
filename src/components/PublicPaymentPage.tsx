@@ -53,6 +53,28 @@ function dataUrlToBlob(dataUrl: string, mimeType: string): Blob {
   return new Blob([arr], { type: mimeType || 'image/jpeg' });
 }
 
+
+/** Fire-and-forget push to the owner's devices; the receipt is already saved. */
+async function notifyOwnerOfReceipt(data: PaymentLink): Promise<void> {
+  const subscription = data.pushSubscription;
+  if (!subscription || !subscription.endpoint || !subscription.keys?.p256dh) return;
+  try {
+    await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        subscription,
+        title: 'إيصال تحويل جديد',
+        body: `${data.tenantName} رفع إيصال ${formatEGP(data.remainingAmount > 0 ? data.remainingAmount : data.amount)} — ${data.unitLabel}`,
+        url: '/',
+      }),
+      keepalive: true,
+    });
+  } catch {
+    // Push is a courtesy; never block the tenant on it.
+  }
+}
+
 export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentToken }) => {
   const [linkData, setLinkData] = useState<PaymentLink | null>(null);
   const [loading, setLoading] = useState(true);
@@ -199,6 +221,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ paymentTok
         setSubmitError(reviewNote);
       } else {
         setSubmitMessage('تم رفع صورة التحويل بنجاح وإرسالها للمالك للمراجعة والتأكيد.');
+        void notifyOwnerOfReceipt(linkData);
       }
 
       await loadLink();
