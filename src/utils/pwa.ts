@@ -60,7 +60,7 @@ export async function getFcmDiagnostics(): Promise<FcmDiagnostics> {
   let fcmSwState: FcmDiagnostics['fcmSwState'] = 'none';
   if (swSupported) {
     try {
-      const reg = await navigator.serviceWorker.getRegistration(FCM_SW_SCOPE);
+      const reg = await navigator.serviceWorker.getRegistration('/push/');
       if (reg?.active) fcmSwState = 'activated';
       else if (reg?.installing) fcmSwState = 'installing';
       else if (reg?.waiting) fcmSwState = 'waiting';
@@ -69,7 +69,9 @@ export async function getFcmDiagnostics(): Promise<FcmDiagnostics> {
     }
   }
 
-  const vapidCheck = validateVapidKey(String(import.meta.env.VITE_FIREBASE_VAPID_KEY || ''));
+  const vapidCheck = validateVapidKey(
+    PUSH_VAPID_PUBLIC_KEY || String(import.meta.env.VITE_FIREBASE_VAPID_KEY || '')
+  );
   const vapidStatus: FcmDiagnostics['vapidStatus'] = vapidCheck.ok
     ? 'configured'
     : vapidCheck.reason === 'invalid_format'
@@ -195,6 +197,15 @@ export function useOnlineStatus() {
 const PUSH_SW_URL = '/firebase-messaging-sw.js';
 const PUSH_SW_SCOPE = '/push/';
 
+/** Public VAPID key for this app. Public by design; the private half lives only
+ *  in the edge worker secret. Kept in the bundle so the app works on every
+ *  origin it is served from (Render and the workers domain). */
+export const PUSH_VAPID_PUBLIC_KEY =
+  'BPpuxvWTRwvd_3nZIIPlSHP7L4RzxIpO6Clwpic3iVAN8IW9NTAXSwE-DR5obGa1kIucvePDcuLjezyJjNciCrk';
+
+/** The notifier lives on the edge worker, so it must be addressed absolutely. */
+export const PUSH_API_BASE = 'https://aqart.elsayddfathi.workers.dev';
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -210,7 +221,8 @@ export interface StoredPushSubscription {
 }
 
 async function fetchPushPublicKey(): Promise<string> {
-  const res = await fetch('/api/push-key', { cache: 'no-store' });
+  if (PUSH_VAPID_PUBLIC_KEY) return PUSH_VAPID_PUBLIC_KEY;
+  const res = await fetch(`${PUSH_API_BASE}/api/push-key`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`push key unavailable (${res.status})`);
   const data = (await res.json()) as { key?: string };
   const key = String(data.key || '').trim();
